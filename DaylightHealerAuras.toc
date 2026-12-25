@@ -8,6 +8,7 @@
 ## IconTexture: Interface\AddOns\DaylightHealerAuras\media\icon.png
 ## X-License: GPL-3.0-only
 ## X-Website: https://github.com/gregorskii/DaylightHealerAuras
+## X-Curse-Project-ID: 1901955
 ## Category: DaylightUI Plugins
 ## Group: DaylightHealerAuras
 

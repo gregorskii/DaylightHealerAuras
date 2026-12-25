@@ -26,7 +26,7 @@ When a fight ends it pops up, folded; click it for the details:
 - **Where your mana went:** heals, shields, cleanses, buffs, damage.
 - **Cleanses:** how many, and how fast.
 - **How the fight went:** time casting, time your regen ran, casts pushed back, heals stopped, how low the tank got.
-- **Lessons**, most useful first, from your own numbers: a rank that heals far more per mana than another, HoTs wasted on people nearly full, regen that never got to run, pushback, a tank that dropped too low. A lesson that comes back is marked *Again*, with the next one under it.
+- **Lessons**, most useful first, from your own numbers: a rank that heals far more per mana than another, a fight far less efficient than your usual (and where the mana went), regen that never got to run, casts pushed back, heals stopped, a tank that dropped too low. A lesson that comes back is marked *Again*, with the next one under it.
 
 It can stay up, pop up then go, or pop up then shrink to a slim bar between fights.
 

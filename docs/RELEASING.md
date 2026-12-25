@@ -14,13 +14,13 @@
    - Changelog: the version's section from `CHANGELOG.md` (`tools/notes.sh X.Y.Z`)
    - Description: `docs/CURSEFORGE.md` (paste into CurseForge's markdown editor)
    - Images: `docs/media/icon-400.png` as the avatar, and `docs/media/screenshots/` for the gallery
-     (ring, coach, rez). Take new ones with the settings page's Test frame switch: every piece with sample
+     (ring, coach, coach-folded, rez). Take new ones with the settings page's Test frame switch: every piece with sample
      numbers, and no other players' names in shot
 
 `tools/package.sh X.Y.Z` builds the same zip locally into `dist/`. `tools/make_icon.sh` renders the
 icon from `docs/media/icon.svg`.
 
-Once the CurseForge project exists, add its ID to the `.toc` as `## X-Curse-Project-ID`.
+CurseForge project ID: **1901955** (in the `.toc` as `## X-Curse-Project-ID`).
 
 ## Third-party code
 
