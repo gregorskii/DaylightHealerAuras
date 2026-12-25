@@ -1,0 +1,13 @@
+# Build output
+/dist/
+
+# Never commit game data or saved variables
+WTF/
+*.lua.bak
+SavedVariables/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

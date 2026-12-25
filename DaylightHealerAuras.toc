@@ -1,0 +1,30 @@
+## Interface: 16001
+## Title: Healer Auras (DaylightUI Plugin)
+## Notes: A healer's HUD around your character in Daylight UI's look: your shield, threat, mana and the tank's health on one ring, HoT prediction on your frames, and a heal coach that teaches after every fight.
+## Author: gregorskii
+## Version: @project-version@
+## Dependencies: DaylightUI
+## OptionalDeps: DaylightUI_UnitFrames, DaylightUI_Nameplates, DaylightUI_Procs
+## IconTexture: Interface\AddOns\DaylightHealerAuras\media\icon.png
+## X-License: GPL-3.0-only
+## X-Website: https://github.com/gregorskii/DaylightHealerAuras
+## Category: DaylightUI Plugins
+## Group: DaylightHealerAuras
+
+Core.lua
+Layout.lua
+Panel.lua
+ShieldPanel.lua
+Shield.lua
+Threat.lua
+Mana.lua
+Tank.lua
+HotPrediction.lua
+HotPredictionSharing.lua
+HotPredictionDisplay.lua
+Callouts.lua
+Rez.lua
+Coach.lua
+CoachWidget.lua
+Preview.lua
+Options.lua

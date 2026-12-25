@@ -1,0 +1,1160 @@
+-- Loads the add-on against tests/env.lua and checks what a player would see: the mana bar and the
+-- five-second rule, the threat column and its colors, the shield column, and hidden values.
+dofile("tests/env.lua")
+local realPrint = io.write
+
+local failed, passed = 0, 0
+local function check(what, ok, got)
+    if ok then passed = passed + 1 else
+        failed = failed + 1
+        realPrint("FAIL " .. what .. (got ~= nil and (": got " .. tostring(got)) or "") .. "\n")
+    end
+end
+
+local P = Env.load()
+check("registers as a plugin", Env.plugin and Env.plugin.name == "DaylightHealerAuras")
+check("settings module", Env.module and Env.module.options and Env.module.defaults.shield)
+Env.module.OnEnable()
+local startErr
+for _, line in ipairs(Env.printed or {}) do if line:find("couldn't") then startErr = line end end
+check("starts every piece without an error", startErr == nil, startErr)
+local welcome
+for _, line in ipairs(Env.printed or {}) do if line:find("/dui aura to set it up") then welcome = true end end
+check("the first time: a line on where the settings are", welcome and Env.settings.welcomed == true)
+check("first-time defaults: dungeons and raids, dimmed between pulls",
+    Env.module.defaults.layout.show == "instance" and Env.module.defaults.layout.idleAlpha == .5)
+check("a priest gets the shield and HoT prediction", Env.module.defaults.shield.enabled == true and Env.module.defaults.hotPrediction == true)
+check("one mover for the whole aura", Env.movers.aura and not Env.movers.shield and not Env.movers.mana)
+
+-- Layout: the columns to the sides of the center, the mana arc below, at the set distances.
+local function offset(name) local pt = _G[name]._point; return pt and pt[4], pt and pt[5] end
+-- How far a piece's middle plates sit from the character: its circle.
+local PANELS = { DaylightHealerAuraShield = "Shield", DaylightHealerAuraThreat = "Threat",
+    DaylightHealerAuraMana = "Mana", DaylightHealerAuraTank = "Tank" }
+local function ring(name)
+    local x, y = offset(name)
+    local p = P[PANELS[name]]._panel
+    local bow = p.colBow or p.bow or 0
+    return math.floor(math.abs(x) + math.abs(y) + bow / 2 + .5)
+end
+local sx = offset("DaylightHealerAuraShield")
+local tx = offset("DaylightHealerAuraThreat")
+local _, my = offset("DaylightHealerAuraMana")
+check("shield to the right, threat to the left, the same distance", sx > 0 and tx == -sx, tostring(sx) .. " " .. tostring(tx))
+check("every piece's middle on the ring (120)", ring("DaylightHealerAuraShield") == 120 and ring("DaylightHealerAuraMana") == 120,
+    ring("DaylightHealerAuraShield") .. " " .. ring("DaylightHealerAuraMana"))
+check("mana below, on the same circle", my == -sx, my)
+Env.settings.layout = { radius = 160 }
+Env.module.OnSettingChanged(nil, "layout.radius")
+sx = offset("DaylightHealerAuraShield")
+_, my = offset("DaylightHealerAuraMana")
+check("Ring size moves every piece to the bigger circle", ring("DaylightHealerAuraShield") == 160 and my == -sx, sx)
+local wide = P.Tank._panel.arcLength
+Env.settings.layout.radius = 120
+Env.module.OnSettingChanged(nil, "layout.radius")
+check("the arcs grow with the ring (same slice of a bigger circle)", wide > P.Tank._panel.arcLength,
+    wide .. " vs " .. P.Tank._panel.arcLength)
+Env.settings.layout = nil
+Env.module.OnSettingChanged(nil, "layout.radius")
+
+-- Mana's position: above, or a third column on a side.
+Env.settings.mana = { position = "above" }
+Env.module.OnSettingChanged(nil, "mana.position")
+check("mana above: outside the tank arc (also above, Order 1)", ring("DaylightHealerAuraMana") == 160, ring("DaylightHealerAuraMana"))
+Env.settings.mana = { position = "right" }
+Env.module.OnSettingChanged(nil, "mana.position")
+local mx = offset("DaylightHealerAuraMana")
+check("mana on the right: on the next circle out from the shield", ring("DaylightHealerAuraMana") == 160, ring("DaylightHealerAuraMana"))
+Env.settings.mana = { position = "right" }
+Env.settings.shield = { enabled = false }
+Env.module.OnSettingChanged(nil, "shield.enabled")
+mx = offset("DaylightHealerAuraMana")
+check("mana on the right with the shield off: in its place", ring("DaylightHealerAuraMana") == 120, ring("DaylightHealerAuraMana"))
+Env.settings.mana, Env.settings.shield = nil, nil
+Env.module.OnSettingChanged(nil, "mana.position")
+
+-- Stacking: everything on the left, outward in Order (1 closest).
+Env.settings.shield = { side = "left" }
+Env.settings.threat = { side = "left" }
+Env.settings.mana = { position = "left" }
+Env.module.OnSettingChanged(nil, "mana.position")
+check("all on the left: shield, threat, mana on concentric circles", ring("DaylightHealerAuraShield") == 120
+    and ring("DaylightHealerAuraThreat") == 160 and ring("DaylightHealerAuraMana") == 200,
+    ("%s %s %s"):format(ring("DaylightHealerAuraShield"), ring("DaylightHealerAuraThreat"), ring("DaylightHealerAuraMana")))
+Env.settings.mana.order = 1
+Env.settings.shield.order = 3
+Env.module.OnSettingChanged(nil, "mana.order")
+check("Order: mana closest, shield outermost", ring("DaylightHealerAuraMana") == 120
+    and ring("DaylightHealerAuraShield") == 200,
+    ("%s %s"):format(ring("DaylightHealerAuraMana"), ring("DaylightHealerAuraShield")))
+-- Rings: further out is longer and curves more; labels move or hide.
+local manaPanel = P.Mana._panel.frame
+local threatPanel = P.Threat._panel
+-- Here mana has Order 1 (closest), so threat is the ring outside it.
+check("outer rings are taller (threat outside mana)", select(2, threatPanel.frame:GetSize()) > select(2, manaPanel:GetSize()),
+    ("%s vs %s"):format(select(2, manaPanel:GetSize()), select(2, threatPanel.frame:GetSize())))
+-- Numbers: one style for every piece.
+Env.settings.layout = { labels = "off" }
+Env.module.OnSettingChanged(nil, "layout.labels")
+check("Numbers off hides the percent", threatPanel.label._alpha == 0, threatPanel.label._alpha)
+Env.settings.layout = { labels = "end" }
+Env.module.OnSettingChanged(nil, "layout.labels")
+local lp = threatPanel.label._point
+check("Numbers at the end: past the column's end, no gap", lp and lp[1] == "TOP" and lp[3] == "BOTTOM"
+    and threatPanel.gap == 0, lp and lp[1])
+Env.settings.layout = nil
+Env.module.OnSettingChanged(nil, "layout.labels")
+lp = threatPanel.label._point
+check("in the piece (the default): in a gap at the middle", lp and lp[1] == "CENTER" and threatPanel.gap == 4, lp and lp[1])
+lp = P.Tank._panel.label._point
+check("...the tank arc's too, reading as usual", lp and lp[1] == "CENTER" and (P.Tank._panel.label._rotation or 0) == 0
+    and P.Tank._panel.gap == 4, lp and lp[1])
+
+-- Bundle: all three on the left, one shape, the same rungs as anywhere else.
+Env.settings.shield = { side = "left" }
+Env.settings.threat = { side = "left" }
+Env.settings.mana = { position = "left" }
+Env.settings.tank = { enabled = false }
+Env.settings.layout = { stack = "bundle" }
+Env.module.OnSettingChanged(nil, "layout.stack")
+check("bundle: lanes on circles a lane apart", ring("DaylightHealerAuraShield") == 120
+    and ring("DaylightHealerAuraThreat") == 142 and ring("DaylightHealerAuraMana") == 164,
+    ("%s %s %s"):format(ring("DaylightHealerAuraShield"), ring("DaylightHealerAuraThreat"), ring("DaylightHealerAuraMana")))
+check("bundle: concentric (each lane a little longer, same slice of its circle)",
+    P.Mana._panel.colLength > P.Threat._panel.colLength)
+check("bundle: the same rungs as a lone piece (Medium)", P.Threat._panel.colWidth == 18 and P.Shield._panel.width == 18,
+    tostring(P.Threat._panel.colWidth) .. " " .. tostring(P.Shield._panel.width))
+lp = P.Mana._panel.label._point
+check("in the piece: mana's number on its own lane", lp and lp[1] == "CENTER" and lp[2] == P.Mana._panel.body, lp and lp[1])
+check("...turned to face in", math.abs((P.Mana._panel.label._rotation or 0) - math.pi / 2) < 1e-9, P.Mana._panel.label._rotation)
+Env.settings.shield.side, Env.settings.threat.side, Env.settings.mana.position = "right", "right", "right"
+Env.module.OnSettingChanged(nil, "shield.side")
+check("on the right the numbers turn the other way, facing in",
+    math.abs((P.Mana._panel.label._rotation or 0) + math.pi / 2) < 1e-9, P.Mana._panel.label._rotation)
+Env.settings.shield.side, Env.settings.threat.side, Env.settings.mana.position = "left", "left", "left"
+Env.module.OnSettingChanged(nil, "shield.side")
+check("...in a gap left in the lane, 4 plates tall", P.Mana._panel.gap == 4 and P.Shield._panel.gap == 4)
+check("...centered on the lane: plates 9-12", rawget(P.Mana._panel.plates[9], "_parent") == P.Mana._panel.gapHolder
+    and rawget(P.Mana._panel.plates[12], "_parent") == P.Mana._panel.gapHolder
+    and rawget(P.Mana._panel.plates[8], "_parent") ~= P.Mana._panel.gapHolder)
+-- At the end: a bundle shows only the number that matters now.
+Env.settings.layout.labels = "end"
+Env.module.OnSettingChanged(nil, "layout.labels")
+local function shownLegend()
+    local out = {}
+    for _, name in ipairs({ "Shield", "Threat", "Mana" }) do
+        local l = P[name]._panel.label
+        if l._shown and l._alpha > 0 then out[#out + 1] = name end
+    end
+    return table.concat(out, ",")
+end
+P.Threat._panel.state = "warn"
+P.Threat._panel.label._shown = true; P.Mana._panel.label._shown = true
+P.UpdateLegend()
+check("at the end: threat in its warning color wins", shownLegend() == "Threat", shownLegend())
+P.Threat._panel.state = "safe"
+P.UpdateLegend()
+check("...otherwise mana (no shield up)", shownLegend() == "Mana", shownLegend())
+local tl, ml = P.Threat._panel.label._point, P.Mana._panel.label._point
+check("...every number in the same spot", tl and ml and tl[2] == ml[2] and tl[1] == ml[1])
+check("...and no gaps", P.Mana._panel.gap == 0)
+Env.settings.layout.labels = nil
+Env.module.OnSettingChanged(nil, "layout.labels")
+check("in the piece again: every number back", P.Threat._panel.label._alpha > 0 and P.Mana._panel.label._alpha > 0)
+check("a short shield amount", P.Short(1200) == "1.2k" and P.Short(15400) == "15k" and P.Short(950) == "950"
+    and P.Short(2000) == "2k", P.Short(1200) .. " " .. P.Short(2000))
+Env.settings.shield, Env.settings.threat, Env.settings.mana, Env.settings.layout, Env.settings.tank = nil, nil, nil, nil, nil
+Env.module.OnSettingChanged(nil, "layout.stack")
+
+-- Threat and mana both below: two arcs, stacked down.
+Env.settings.shield = nil
+Env.settings.threat = { side = "below", order = 1 }
+Env.settings.mana = { position = "below", order = 2 }
+Env.module.OnSettingChanged(nil, "threat.side")
+local _, ty = offset("DaylightHealerAuraThreat")
+_, my = offset("DaylightHealerAuraMana")
+check("threat and mana below: two arcs on concentric circles", ring("DaylightHealerAuraThreat") == 120 and ring("DaylightHealerAuraMana") == 160, ("%s %s"):format(ty, my))
+ok, err = pcall(Env.tick, .25)
+check("a threat arc draws without error", ok, err)
+Env.settings.threat, Env.settings.mana = nil, nil
+Env.module.OnSettingChanged(nil, "threat.side")
+check("/dui aura", Env.commands.aura ~= nil)
+
+-- The panel frame behind each holder, and how many of its plates show.
+local function panelOf(name)
+    local holder = _G[name]
+    for _, f in ipairs(Env.frames) do
+        if rawget(f, "_parent") == holder then return f end
+    end
+end
+local function plates(name)
+    local frame = panelOf(name)
+    local count = 0
+    for _, f in ipairs(Env.frames) do
+        if rawget(f, "core") and f._shown then
+            local p = rawget(f, "_parent")
+            while p and p ~= frame do p = rawget(p, "_parent") end
+            if p == frame then count = count + 1 end
+        end
+    end
+    return count
+end
+
+-- The core color of the first lit plate of a panel, as "r,g,b".
+local function colorOf(name)
+    local frame = panelOf(name)
+    for _, f in ipairs(Env.frames) do
+        if rawget(f, "core") and f._shown then
+            local p = rawget(f, "_parent")
+            while p and p ~= frame do p = rawget(p, "_parent") end
+            if p == frame then
+                local c = rawget(f.core, "_color")
+                if not c then return nil end
+                if rawequal(c[1], Env.SECRET) then return "secret" end
+                return ("%g,%g,%g"):format(c[1], c[2], c[3])
+            end
+        end
+    end
+end
+local GREEN, ORANGE, RED = "0.66,0.96,0.7", "1,0.843,0.685", "1,0.62,0.56"
+
+-- ---------------------------------------------------------------------------------------------
+-- Mana
+-- ---------------------------------------------------------------------------------------------
+check("panel module", P.Panel and P.Panel.New)
+-- How many plates a piece has now (it follows the piece's length), and a share of them, rounded up
+-- like the fill.
+local PANEL_OF = { DaylightHealerAuraShield = "Shield", DaylightHealerAuraThreat = "Threat",
+    DaylightHealerAuraMana = "Mana", DaylightHealerAuraTank = "Tank" }
+local function N(name) return #P[PANEL_OF[name]]._panel.plates end
+local function share(name, f) return math.max(1, math.ceil(N(name) * f - 1e-9)) end
+
+Env.mana, Env.manaMax, Env.combat = 100, 100, false
+P.Mana.Refresh()
+check("full mana out of a fight: hidden", plates("DaylightHealerAuraMana") == 0, plates("DaylightHealerAuraMana"))
+
+Env.combat = true
+Env.mana = 50
+Env.fire("UNIT_POWER_UPDATE", "player", "MANA")
+check("half mana: half the plates", plates("DaylightHealerAuraMana") == share("DaylightHealerAuraMana", .5), plates("DaylightHealerAuraMana"))
+local d = P.Mana.Debug()
+check("spending starts the five-second rule", d:match("rule 5%.0s"), d)
+
+Env.tick(6)
+d = P.Mana.Debug()
+check("the rule runs out", d:match("rule 0%.0s"), d)
+
+Env.mana, Env.manaMax = Env.SECRET, Env.SECRET
+local ok, err = pcall(Env.fire, "UNIT_POWER_UPDATE", "player", "MANA")
+check("hidden mana doesn't error", ok, err)
+check("hidden mana still fills (native)", plates("DaylightHealerAuraMana") == N("DaylightHealerAuraMana"), plates("DaylightHealerAuraMana"))
+do
+    local top = P.Mana._panel.level._point   -- the last SetPoint: TOPRIGHT
+    check("a full bar's last plate isn't cut: the fill runs past the end", top and top[1] == "TOPRIGHT"
+        and (top[2] > 0 or top[3] > 0), top and ("%s %s"):format(top[2], top[3]))
+end
+check("hidden mana's percent asks the game for 0-100, not a fraction", Env.percentCurve == CurveConstants.ScaleTo100)
+Env.mana, Env.manaMax = 80, 100
+Env.fire("UNIT_POWER_UPDATE", "player", "MANA")
+
+-- Mana colors: Daylight UI's mana color, or one you pick.
+Env.mana, Env.manaMax, Env.combat = 50, 100, true
+local realGet = DaylightUI.Get
+DaylightUI.Get = function(self, scope, key)
+    if scope == "UnitFrames" and key == "colors.mana" then return { .1, .2, .9 } end
+    return realGet(self, scope, key)
+end
+Env.settings.mana = { color = "daylight" }
+P.Mana.Refresh()
+local function manaRim()
+    for _, f in ipairs(Env.frames) do
+        if rawget(f, "rim") and f._shown then
+            local p = rawget(f, "_parent")
+            while p and p ~= panelOf("DaylightHealerAuraMana") do p = rawget(p, "_parent") end
+            if p then return f.rim._color end
+        end
+    end
+end
+local rim = manaRim()
+check("mana in Daylight UI's mana color", rim and rim[3] == .9, rim and table.concat(rim, ","))
+Env.settings.mana = { color = "custom", customColor = { .9, .1, .5 } }
+P.Mana.Refresh()
+rim = manaRim()
+check("mana in your own color", rim and rim[1] == .9 and rim[3] == .5, rim and table.concat(rim, ","))
+DaylightUI.Get = realGet
+Env.settings.mana = nil
+P.Mana.Refresh()
+
+-- Show: the whole aura, and a piece's own choice.
+local SH, MA = "DaylightHealerAuraShield", "DaylightHealerAuraMana"
+Env.combat, Env.instance = false, nil
+Env.settings.layout = { show = "combat" }
+P.ApplyAlpha()
+check("Show in a fight: hidden out of one", _G[SH]._alpha == 0 and _G[MA]._alpha == 0)
+Env.combat = true
+P.ApplyAlpha()
+check("Show in a fight: shown in one", _G[SH]._alpha == 1 and _G[MA]._alpha == 1)
+Env.settings.layout = { show = "instance" }
+P.ApplyAlpha()
+check("Show in dungeons and raids: hidden outside", _G[SH]._alpha == 0)
+Env.instance = "party"
+P.ApplyAlpha()
+check("Show in dungeons and raids: shown in a dungeon", _G[SH]._alpha == 1)
+Env.settings.layout = { show = "never" }
+Env.settings.shield = { show = "always" }
+P.ApplyAlpha()
+check("a piece's own Show wins over the aura's", _G[SH]._alpha == 1 and _G[MA]._alpha == 0)
+Env.unlocked = true
+P.ApplyAlpha()
+check("/dui unlock shows everything", _G[MA]._alpha == 1)
+Env.unlocked, Env.instance = false, nil
+Env.settings.layout, Env.settings.shield = nil, nil
+P.ApplyAlpha()
+
+-- Opacity and fading out of a fight.
+Env.settings.layout = { alpha = .8, idleAlpha = .5 }
+Env.combat = false
+P.ApplyAlpha()
+check("out of a fight: faded to half", math.abs(P.Center._alpha - .4) < 1e-9, P.Center._alpha)
+Env.combat = true
+P.ApplyAlpha()
+check("in a fight: the set opacity", P.Center._alpha == .8, P.Center._alpha)
+Env.settings.layout = nil
+P.ApplyAlpha()
+
+Env.settings.mana = { enabled = false }
+P.Mana.Refresh()
+check("mana off: hidden", plates("DaylightHealerAuraMana") == 0 and not _G.DaylightHealerAuraMana._shown)
+Env.settings.mana = nil
+P.Mana.Refresh()
+
+-- ---------------------------------------------------------------------------------------------
+-- Threat
+-- ---------------------------------------------------------------------------------------------
+local T = "DaylightHealerAuraThreat"
+Env.group, Env.members, Env.combat = true, 2, true
+Env.roles.party1 = "TANK"
+Env.hostile.target = true
+Env.threat.target = { false, 0, 50 }
+Env.tick(.25)
+check("threat 50%: half the plates", plates(T) == share(T, .5), plates(T))
+check("threat 50%: green", colorOf(T) == GREEN, colorOf(T))
+check("empty plates show under a part-filled column", P.Threat._panel and P.Threat._panel.trackFrame._shown == true)
+
+Env.threat.target = { false, 1, 95 }
+Env.tick(.25)
+check("threat 95%: nearly all the plates", plates(T) == share(T, .95), plates(T))
+check("threat 95%: orange", colorOf(T) == ORANGE, colorOf(T))
+
+-- The tank's target counts too, and the worse of the two wins.
+Env.hostile.party1target = true
+Env.threat.party1target = { false, 0, 30 }
+Env.threat.target = { false, 0, 40 }
+Env.tick(.25)
+check("watches the mob you're closest to pulling", plates(T) == share(T, .4), plates(T))
+
+Env.threat.target = { true, 3, 100 }
+Env.tick(.25)
+check("a mob on you: full", plates(T) == N(T), plates(T))
+check("a mob on you: red", colorOf(T) == RED, colorOf(T))
+
+Env.threat.target = { Env.SECRET, Env.SECRET, Env.SECRET }
+Env.threat.party1target = { Env.SECRET, Env.SECRET, Env.SECRET }
+ok, err = pcall(Env.tick, .25)
+check("hidden threat doesn't error", ok, err)
+check("hidden threat still fills (native)", plates(T) == N(T), plates(T))
+check("hidden threat colored through the game's curves", Env.curveUsed and colorOf(T) == "secret", colorOf(T))
+ok, err = pcall(P.Threat.Debug)
+check("threat debug with hidden values", ok, err)
+
+Env.threat.target = { false, 0, 50 }
+Env.threat.party1target = nil
+Env.hostile.party1target = nil
+Env.group = false
+Env.tick(.25)
+P.ApplyAlpha()
+check("solo: threat hidden (Show: In a group)", _G[T]._alpha == 0, _G[T]._alpha)
+Env.group = true
+P.ApplyAlpha()
+check("a group in the open world: threat still hidden (dungeons and raids by default)", _G[T]._alpha == 0, _G[T]._alpha)
+Env.instance = "party"
+P.ApplyAlpha()
+check("in a dungeon: threat shown", _G[T]._alpha == 1, _G[T]._alpha)
+Env.instance = nil
+Env.roles.player = "TANK"
+Env.tick(.25)
+check("when you're the tank: hidden", plates(T) == 0, plates(T))
+Env.roles.player = nil
+Env.combat = false
+Env.tick(.25)
+check("out of a fight: hidden", plates(T) == 0, plates(T))
+
+Env.unlocked = true
+Env.tick(.25)
+check("/dui unlock shows a sample", plates(T) > 0, plates(T))
+Env.unlocked = false
+
+-- Threat colors: Daylight UI's own, colorblind, and where the warning starts.
+Env.combat = true
+Env.threat.target = { false, 0, 50 }
+DaylightUI.API.Colors = function() return { GOOD = { 0, .5, 0 }, WARN = { .5, .5, 0 }, BAD = { .5, 0, 0 } } end
+Env.settings.threat = { palette = "daylight" }
+P.Threat.Refresh()
+Env.tick(.25)
+check("Daylight UI's colors: its GOOD on the rim", (function()
+    for _, f in ipairs(Env.frames) do
+        if rawget(f, "rim") and f._shown and rawget(f.rim, "_color") then
+            local c = f.rim._color
+            if c[1] == 0 and c[2] == .5 and c[3] == 0 then return true end
+        end
+    end
+end)())
+Env.settings.threat = { palette = "colorblind" }
+P.Threat.Refresh(); Env.tick(.25)
+check("colorblind: safe is blue", colorOf(T) and colorOf(T):match("^0%.61"), colorOf(T))
+Env.settings.threat = { palette = "classic", warnAt = 50 }
+P.Threat.Refresh(); Env.tick(.25)
+check("Warn from 50%: 50% already warns (orange)", colorOf(T) == ORANGE, colorOf(T))
+Env.settings.threat = { palette = "classic", text = false }
+P.Threat.Refresh(); Env.tick(.25)
+DaylightUI.API.Colors = nil
+Env.settings.threat = nil
+P.Threat.Refresh()
+Env.combat = false
+Env.tick(.25)
+
+-- ---------------------------------------------------------------------------------------------
+-- Shield
+-- ---------------------------------------------------------------------------------------------
+local S = "DaylightHealerAuraShield"
+check("no shield: empty", plates(S) == 0, plates(S))
+
+-- Cast Power Word: Shield on yourself: the aura lands and the absorb appears.
+Env.fire("UNIT_SPELLCAST_SENT", "player", "Me", "cast-1", 17)
+Env.auras = { { spellId = 17, auraInstanceID = 7, expirationTime = Env.now + 30, duration = 30,
+    isFromPlayerOrPlayerPet = true } }
+Env.absorb = 400
+Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 17)
+Env.fire("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+Env.fire("UNIT_AURA", "player", { addedAuras = { Env.auras[1] } })
+check("a fresh shield fills every plate", plates(S) == N(S), plates(S))
+
+Env.absorb = 200
+Env.fire("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+check("half absorbed: half the plates left", plates(S) == share(S, .5), plates(S))
+check("the shield shows its empty plates too", P.Shield._panel and P.Shield._panel.trackFrame._shown == true)
+
+Env.absorb = Env.SECRET
+ok, err = pcall(Env.fire, "UNIT_ABSORB_AMOUNT_CHANGED", "player")
+check("hidden absorb doesn't error", ok, err)
+ok, err = pcall(P.Shield.Debug)
+check("shield debug with hidden values", ok, err)
+
+Env.absorb = 0
+Env.auras = {}
+Env.fire("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+check("shield gone: empty", plates(S) == 0, plates(S))
+
+-- ---------------------------------------------------------------------------------------------
+-- Command and settings
+-- ---------------------------------------------------------------------------------------------
+Env.printed = {}
+Env.commands.aura("debug")
+check("/dui aura debug prints shield, threat and mana", #Env.printed >= 3, #Env.printed)
+Env.commands.aura("")
+check("/dui aura opens the settings", Env.opened == "DaylightHealerAuras.main", Env.opened)
+ok, err = pcall(Env.module.OnSettingChanged)
+check("settings change refreshes without error", ok, err)
+
+-- ---------------------------------------------------------------------------------------------
+-- HoT prediction
+-- ---------------------------------------------------------------------------------------------
+check("HoT prediction loaded", P.HotPrediction and P.HotPrediction.Parse and P.RefreshHotPredictionDisplay)
+local info = P.HotPrediction.Parse("Heals the target of 45 damage over 15 sec.", 139)
+check("Renew's tooltip: 45 over 15 sec, 5 ticks of 9", info and info.total == 45 and info.ticks == 5 and info.tick == 9,
+    info and ("%s/%s/%s"):format(info.total, info.ticks, info.tick))
+check("a damage spell isn't a HoT", P.HotPrediction.Parse("Causes 45 Shadow damage over 18 sec.", 139) == nil)
+local look = P.HotPredictionAppearance()
+check("HoT default: gold diagonal lines (not Daylight's green heals)", look.pattern == "diagonal" and look.color[1] == 1 and look.color[3] < .5)
+ok, err = pcall(Env.module.OnSettingChanged, nil, "hotAppearance.pattern")
+check("changing the HoT look doesn't error", ok, err)
+ok, err = pcall(Env.module.OnSettingChanged, nil, "hotPrediction")
+check("toggling HoT prediction doesn't error", ok, err)
+Env.printed = {}
+SlashCmdList.DAYLIGHTHEALERAURAHOT("139")
+check("/aurahot 139 explains Renew", Env.printed[1] and Env.printed[1]:find("Renew"), Env.printed[1])
+
+-- ---------------------------------------------------------------------------------------------
+-- The settings page preview and lining up with Daylight UI's proc alerts
+-- ---------------------------------------------------------------------------------------------
+check("the settings page has a preview", Env.module.options.pages[1].sample == P.BuildSample)
+local strip = Env.region("Frame")
+local sample
+ok, err = pcall(function() sample = P.BuildSample(strip) end)
+check("the preview builds", ok and sample and sample.frame, err)
+local height
+ok, err = pcall(function() height = sample.Refresh(420, 260) end)
+check("the preview lays out", ok and type(height) == "number" and height > 0 and height <= 260, err or height)
+check("the preview shows each piece, clickable", #sample.Parts() == 4, #sample.Parts())
+Env.settings.mana = { enabled = false }
+sample.Refresh(420, 260)
+check("a piece turned off leaves the preview", #sample.Parts() == 3, #sample.Parts())
+Env.settings.mana = nil
+Env.settings.shield = { side = "left" }; Env.settings.threat = { side = "left" }; Env.settings.mana = { position = "left" }
+Env.settings.layout = { stack = "bundle" }
+ok, err = pcall(sample.Refresh, 420, 260)
+check("the preview draws a bundle", ok, err)
+Env.settings.shield, Env.settings.threat, Env.settings.mana, Env.settings.layout = nil, nil, nil, nil
+
+local procs = Env.region("Frame")
+DaylightUI.API.GetFrame = function(name) if name == "procs" then return procs end end
+Env.settings.layout = { anchor = "procs" }
+Env.module.OnSettingChanged(nil, "layout.anchor")
+local cp = P.Center._point
+check("lined up with Daylight UI's proc alerts", cp and cp[2] == procs, cp and tostring(cp[2]))
+check("...and its own handle steps aside", Env.movers.aura.suspended == true)
+Env.settings.layout = nil
+Env.module.OnSettingChanged(nil, "layout.anchor")
+check("back to its own spot", Env.movers.aura.suspended == false)
+DaylightUI.API.GetFrame = nil
+
+-- The page header's Test frame switch: Daylight UI's test mode with the aura's part.
+check("a Test frame part for the page", Env.testParts and Env.testParts.aura == "Healer Auras")
+check("the page asks for it", Env.module.options.pages[1].preview[1] == "plugin.DaylightHealerAuras.aura")
+Env.previewing = true
+Env.combat = false
+Env.handlers.TestModeChanged()
+check("Test frame on: samples on screen, even out of a fight", plates("DaylightHealerAuraThreat") > 0
+    and plates("DaylightHealerAuraMana") > 0 and plates("DaylightHealerAuraShield") > 0,
+    ("%d %d %d"):format(plates("DaylightHealerAuraThreat"), plates("DaylightHealerAuraMana"), plates("DaylightHealerAuraShield")))
+Env.previewing = false
+Env.handlers.TestModeChanged()
+check("Test frame off: samples gone", plates("DaylightHealerAuraThreat") == 0)
+
+-- ---------------------------------------------------------------------------------------------
+-- Tank
+-- ---------------------------------------------------------------------------------------------
+local TK = "DaylightHealerAuraTank"
+Env.group, Env.members, Env.combat = true, 2, true
+Env.roles.party1 = "TANK"
+Env.units.party1 = true
+Env.health = { party1 = { 800, 1000 } }
+P.Tank.Refresh()
+Env.tick(.25)
+check("tank at 80%: green", colorOf(TK) == GREEN, tostring(colorOf(TK)))
+check("tank arc above by default", select(2, offset(TK)) > 0)
+-- The tank stunned: violet, and said with the time left.
+Env.cc = { party1 = { "STUN", 3.2 } }
+Env.tick(.25)
+local rimS = P.Tank._panel.plates[1].rim._color
+check("tank stunned: the arc turns violet", rimS and rimS[1] == .72 and rimS[3] == 1, rimS and table.concat(rimS, ","))
+local st = P.Tank._stunText
+check("...and says STUNNED with the seconds left", st and st._shown and st._text == "STUNNED  4s", st and st._text)
+Env.cc = nil
+Env.debuffs = { party1 = { { name = "Psychic Scream", expirationTime = Env.now + 6 } } }
+check("feared by a known aura when the game has no report", (P.Tank.CC("party1")) == "FEARED", (P.Tank.CC("party1")))
+Env.debuffs = nil
+Env.tick(.25)
+-- Heals on their way and HoTs, on the arc past the health.
+Env.incoming = { party1 = 100 }
+Env.tick(.25)
+local pr = P.Tank._panel.predict
+check("heals on their way: a layer chained after the health", pr and pr[1].clip._shown == true and pr[1].bar._value == 100,
+    pr and tostring(pr[1].bar._value))
+check("...anchored to the end of the health fill", pr and pr[1].bar._point and pr[1].bar._point[2] == P.Tank._panel.level._fill)
+check("...and the HoT layer after the heals", pr and pr[2].bar._point and pr[2].bar._point[2] == pr[1].bar._fill)
+check("with heals on, the arc fills smoothly (the game's fill)", P.Tank._panel.mode == "native")
+Env.incoming = { party1 = Env.SECRET }
+ok, err = pcall(Env.tick, .25)
+check("hidden incoming heals don't error", ok, err)
+Env.incoming = nil
+Env.health.party1 = { 400, 1000 }
+Env.tick(.25)
+check("tank at 40%: orange", colorOf(TK) == ORANGE, colorOf(TK))
+check("a fast drop (80% to 40% in a quarter second) flashes", P.Tank.Flashing())
+Env.health.party1 = { Env.SECRET, Env.SECRET }
+ok, err = pcall(Env.tick, .25)
+check("hidden tank health doesn't error", ok, err)
+check("hidden tank health still fills (native)", plates(TK) == N(TK), plates(TK))
+check("hidden tank health colored through the game's curves", colorOf(TK) == "secret", colorOf(TK))
+-- No roles set: whoever is holding the mobs, then a likely tank by class, then nobody.
+Env.roles.party1 = nil
+Env.units.party2 = true
+Env.members = 3
+Env.health.party2 = { 900, 1000 }
+Env.threatOf = { party2 = 3 }
+Env.fire("GROUP_ROSTER_UPDATE")
+check("no roles: whoever is holding the mobs is the tank", P.TankUnit() == "party2" and P.tankHow == "holding the mobs",
+    tostring(P.TankUnit()) .. " " .. tostring(P.tankHow))
+Env.threatOf = nil
+check("...and stays the tank when the mobs go", P.TankUnit() == "party2")
+Env.fire("GROUP_ROSTER_UPDATE")
+Env.classes = { party1 = "WARRIOR" }
+check("a new group, no roles, no fight: the warrior", P.TankUnit() == "party1" and P.tankHow == "class", tostring(P.TankUnit()))
+Env.classes = nil
+Env.fire("GROUP_ROSTER_UPDATE")
+Env.units.party2, Env.members = nil, 2
+Env.tick(.25)
+check("no tank to be found: no arc", plates(TK) == 0, plates(TK))
+ok, err = pcall(P.Tank.Debug)
+check("tank debug", ok, err)
+Env.health = nil
+Env.combat, Env.group = false, false
+
+-- ---------------------------------------------------------------------------------------------
+-- Mana forecast and the five-second rule while the game hides your mana
+-- ---------------------------------------------------------------------------------------------
+Env.mana, Env.manaMax, Env.combat = 1000, 1000, true
+Env.fire("PLAYER_REGEN_DISABLED")
+Env.mana, Env.manaMax = Env.SECRET, Env.SECRET
+Env.regenCasting = 0
+Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-a", 9999)
+check("a costly cast starts the five-second rule with mana hidden", P.Mana.Debug():match("rule 5%.0s"), P.Mana.Debug())
+local est = P.Mana.Estimate()
+check("the kept mana drops by the spell's cost", est == 900, est)
+Env.tick(1)
+Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-b", 9999)
+-- 200 spent over the 3-second minimum span, no regen: 66.7 a second; 800 left: ~12 s.
+local secs = P.Mana.Forecast()
+check("the forecast: ~12 seconds left at this pace", secs and secs > 11 and secs < 13, secs)
+check("...shown under the percent", P.Mana._panel.sub._shown and P.Mana._panel.sub._text:match("^lasts ~1[12]s$"),
+    P.Mana._panel.sub._text)
+Env.regenCasting = 100
+check("regen faster than spending: no forecast", P.Mana.Forecast() == nil, P.Mana.Forecast())
+Env.regenCasting = 0
+Env.fire("PLAYER_REGEN_ENABLED")
+Env.combat = false
+Env.mana, Env.manaMax = 100, 100
+
+-- ---------------------------------------------------------------------------------------------
+-- Callouts and the rez list
+-- ---------------------------------------------------------------------------------------------
+Env.said = {}
+Env.group, Env.members, Env.combat = true, 2, false
+Env.auras = { { name = "Drink", spellId = 430 } }
+Env.fire("UNIT_AURA", "player")
+check("callouts are off to start: nothing said", #Env.said == 0, #Env.said)
+Env.settings.callouts = { drinking = true }
+Env.auras = {}
+Env.fire("UNIT_AURA", "player")
+Env.auras = { { name = "Drink", spellId = 430 } }
+Env.fire("UNIT_AURA", "player")
+check("sitting down to drink: said to the party", Env.said[1] == "PARTY: Drinking", Env.said[1])
+Env.auras = {}
+Env.fire("UNIT_AURA", "player")
+Env.auras = { { name = "Drink", spellId = 430 } }
+Env.fire("UNIT_AURA", "player")
+check("not again within 20 seconds", #Env.said == 1, #Env.said)
+Env.auras = {}
+Env.settings.callouts = { lowMana = true, lowAt = 20 }
+Env.combat = true
+Env.mana, Env.manaMax = 150, 1000
+Env.now = Env.now + 30
+Env.tick(.6)
+check("low mana in a fight: said once, with the percent", Env.said[2] == "PARTY: Low mana (15%)", Env.said[2])
+Env.tick(.6)
+check("...only once a fight", #Env.said == 2, #Env.said)
+Env.settings.callouts = nil
+Env.combat = false
+Env.mana, Env.manaMax = 100, 100
+
+Env.units.party1, Env.units.party2 = true, true
+Env.members = 3
+local realDead = UnitIsDeadOrGhost
+UnitIsDeadOrGhost = function(u) return u == "party1" or u == "party2" end
+Env.rezzing = { party2 = true }
+P.RezUpdate()
+local rez = _G.DaylightHealerAuraRez
+check("rez list: not in the open world by default", not rez or rez._shown ~= true)
+Env.instance = "party"
+P.RezUpdate()
+rez = _G.DaylightHealerAuraRez
+check("rez list shows the dead out of a fight, in a dungeon", rez and rez._shown == true)
+check("rez list mover", Env.movers.rez ~= nil)
+Env.combat = true
+UnitIsDeadOrGhost = function() return false end
+P.RezUpdate()
+check("in a fight the list stays put (secure rows)", rez._shown == true)
+Env.combat = false
+P.RezUpdate()
+check("nobody dead: the list hides", rez._shown == false)
+UnitIsDeadOrGhost = realDead
+Env.rezzing, Env.group, Env.members, Env.instance = nil, false, 0, nil
+
+-- ---------------------------------------------------------------------------------------------
+-- Heal coach
+-- ---------------------------------------------------------------------------------------------
+check("a rank's heal from its tooltip", P.Coach.HealOf(10963) == 1200, P.Coach.HealOf(10963))
+Env.combat = true
+Env.fire("PLAYER_REGEN_DISABLED")
+for i = 1, 5 do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "c" .. i, 10965) end
+-- 5 casts of Rank 4 healed 9,500, 4,000 of it overheal: 1,100 needed a cast, 42% overheal.
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9500, overkillAmount = 4000 } } }
+Env.combat = false
+local report = (function() P.Coach.ResetBaseline(); return P.Coach.Analyze() end)()
+check("the report: Rank 4, 5 casts, 42% overheal", report and report.rows[1] and report.rows[1].rank == 4
+    and report.rows[1].casts == 5 and math.floor(report.rows[1].over * 100 + .5) == 42,
+    report and report.rows[1] and report.rows[1].over)
+check("advice: Rank 2 covers it for 38% less mana", report.advice[1] and report.advice[1]:find("Rank 2 heals about what you needed for 38%% less mana"),
+    report.advice[1])
+Env.meter.combatSpells[1].overkillAmount = 500
+report = (function() P.Coach.ResetBaseline(); return P.Coach.Analyze() end)()
+check("little overheal: no advice", #report.advice == 0, report.advice[1])
+Env.meter.combatSpells[1].overkillAmount = Env.SECRET
+ok, err = pcall(P.Coach.Analyze)
+check("hidden meter numbers don't error", ok, err)
+Env.fire("PLAYER_REGEN_ENABLED")
+P.Coach.ResetBaseline()
+Env.meter.combatSpells[1].overkillAmount = 0
+ok, err = pcall(Env.runTimers)
+check("after a fight the coach runs without error", ok, err)
+Env.printed = {}
+Env.commands.aura("coach")
+check("/dui aura coach prints the last fight", #Env.printed >= 1, #Env.printed)
+P.Coach.ResetBaseline()
+P.Coach.Analyze()
+Env.printed = {}
+Env.commands.aura("coach debug")
+check("/dui aura coach debug: casts counted and hidden", Env.printed[1] and Env.printed[1]:find("casts counted"), Env.printed[1])
+check("/dui aura coach debug prints this fight's figures", Env.printed[2] and Env.printed[2]:find("this fight")
+    and Env.printed[2]:find("tooltip"), Env.printed[2])
+Env.meter = nil
+
+-- A saved HoT color missing a part (a red of 0 came back as nil) still paints.
+Env.settings.hotAppearance = { color = { nil, .21, .88 } }
+local hc = P.HotPredictionAppearance().color
+check("a HoT color missing its red still has every part", hc[1] == 0 and hc[2] == .21 and hc[4] == .6,
+    table.concat({ tostring(hc[1]), tostring(hc[2]), tostring(hc[4]) }, ","))
+Env.settings.hotAppearance = { color = { r = .5, g = .4, b = .3 } }
+hc = P.HotPredictionAppearance().color
+check("a HoT color saved as r, g, b keys", hc[1] == .5 and hc[3] == .3)
+Env.settings.hotAppearance = nil
+
+-- The game hiding its own "in combat" answer: the fight's start and end events still count.
+local realLock = InCombatLockdown
+InCombatLockdown = function() return Env.SECRET end
+local realAffect = UnitAffectingCombat
+UnitAffectingCombat = function() return Env.SECRET end
+Env.fire("PLAYER_REGEN_DISABLED")
+check("a fight with the game's answer hidden still counts as a fight", P.Fighting() == true)
+Env.settings.layout = { show = "combat" }
+P.ApplyAlpha()
+check("...so In a fight shows the aura", _G.DaylightHealerAuraMana._alpha == 1, _G.DaylightHealerAuraMana._alpha)
+Env.fire("PLAYER_REGEN_ENABLED")
+check("and the fight ends with its event", P.Fighting() == false)
+Env.settings.layout = nil
+InCombatLockdown, UnitAffectingCombat = realLock, realAffect
+P.ApplyAlpha()
+
+-- Roundness: 0 keeps the gentle curves; more bends toward the circle through each piece's distance.
+Env.settings.layout = { round = 0 }
+Env.module.OnSettingChanged(nil, "layout.round")
+local c0 = P.Threat._panel.colBow
+check("roundness 0: a gentle bow", c0 <= 9, c0)
+Env.settings.layout = { round = 1 }
+Env.module.OnSettingChanged(nil, "layout.round")
+local c1 = P.Threat._panel.colBow
+check("roundness 100% (the default): the circle's own curve", c1 > 9, c1)
+check("...the shield's too", math.abs(P.Shield._panel.bow - c1) < 1e-9, P.Shield._panel.bow)
+Env.settings.layout = nil
+Env.module.OnSettingChanged(nil, "layout.round")
+
+-- Each piece's own Length, Distance and Slide.
+Env.settings.tank = { length = 1.2, nudge = 20 }
+Env.module.OnSettingChanged(nil, "tank.length")
+local tx2, ty2 = offset("DaylightHealerAuraTank")
+check("tank Distance from center moves it out (up)", ring("DaylightHealerAuraTank") == 140 and tx2 == 0, tostring(tx2) .. "," .. tostring(ty2))
+local long = P.Tank._panel.arcLength
+Env.settings.tank = nil
+Env.module.OnSettingChanged(nil, "tank.length")
+check("tank Length makes the arc longer, same rungs", long > P.Tank._panel.arcLength and P.Tank._panel.colWidth == 18,
+    tostring(long) .. " vs " .. tostring(P.Tank._panel.arcLength))
+Env.settings.shield = { length = .8 }
+Env.module.OnSettingChanged(nil, "shield.length")
+local short = P.Shield._panel.height
+Env.settings.shield = nil
+Env.module.OnSettingChanged(nil, "shield.length")
+check("shield Length shortens HALO's column too", short < P.Shield._panel.height, short .. " vs " .. P.Shield._panel.height)
+Env.settings.shield = nil
+Env.module.OnSettingChanged(nil, "shield.length")
+
+-- A piece's own Plate size.
+Env.settings.tank = { plateSize = 30 }
+Env.module.OnSettingChanged(nil, "tank.plateSize")
+check("a size without Own plate size changes nothing", P.Tank._panel.colWidth == 18, P.Tank._panel.colWidth)
+Env.settings.tank = { plateOwn = true, plateSize = 30 }
+Env.module.OnSettingChanged(nil, "tank.plateOwn")
+check("the tank's own Plate size: 30, the others stay 18", P.Tank._panel.colWidth == 30 and P.Mana._panel.colWidth == 18,
+    tostring(P.Tank._panel.colWidth) .. " " .. tostring(P.Mana._panel.colWidth))
+Env.settings.tank = nil
+Env.module.OnSettingChanged(nil, "tank.plate")
+
+Env.settings.layout = { plateSize = 24 }
+Env.module.OnSettingChanged(nil, "layout.plateSize")
+check("Layout's Plate size for every bar", P.Mana._panel.colWidth == 24 and P.Tank._panel.colWidth == 24)
+Env.settings.layout = nil
+Env.module.OnSettingChanged(nil, "layout.plateSize")
+
+-- The sample (Test frame) names your real tank when there is one.
+Env.settings.tank = { name = true }
+Env.group, Env.members, Env.roles.party1, Env.units.party1 = true, 2, "TANK", true
+P.Tank.Sample(P.Tank._panel)
+check("the sample shows the real tank's name", P.Tank._panel.sub._text == "Mob party1", P.Tank._panel.sub._text)
+Env.roles.party1, Env.group, Env.members = nil, false, 0
+P.Tank.Sample(P.Tank._panel)
+check("...or a stand-in with no tank", P.Tank._panel.sub._text == "Tank", P.Tank._panel.sub._text)
+Env.settings.tank = nil
+
+-- When I'm not healing: each piece by its own choice (threat, mana, shield yes; tank no).
+Env.settings.layout = { show = "always" }
+Env.talents = { 0, 5, 31 }   -- shadow
+P.ApplyAlpha()
+check("shadow talents: mana and threat still show", _G.DaylightHealerAuraMana._alpha == 1 and _G.DaylightHealerAuraThreat._alpha == 1)
+check("...the tank arc hides", _G.DaylightHealerAuraTank._alpha == 0, _G.DaylightHealerAuraTank._alpha)
+Env.settings.offspec = { mana = false }
+P.ApplyAlpha()
+check("...and mana too when asked", _G.DaylightHealerAuraMana._alpha == 0)
+Env.settings.offspec = nil
+Env.talents = { 21, 30, 0 }  -- disc and holy
+P.ApplyAlpha()
+check("healing talents: the tank arc shows", _G.DaylightHealerAuraTank._alpha == 1, _G.DaylightHealerAuraTank._alpha)
+Env.talents = { 0, 5, 31 }
+Env.roles.player = "HEALER"
+P.ApplyAlpha()
+check("the group role wins over talents (healer)", _G.DaylightHealerAuraTank._alpha == 1)
+Env.roles.player = "DAMAGER"
+Env.talents = { 21, 30, 0 }
+P.ApplyAlpha()
+check("...and the other way (DPS role)", _G.DaylightHealerAuraTank._alpha == 0)
+Env.roles.player, Env.talents = nil, nil
+P.ApplyAlpha()
+check("no talents yet: healing", _G.DaylightHealerAuraTank._alpha == 1)
+Env.settings.layout = nil
+P.ApplyAlpha()
+
+-- The heal coach window.
+check("the coach window is on to start", Env.module.defaults.coachWidget.enabled == true)
+Env.settings.coachWidget = { enabled = true, where = "anywhere" }
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9500, overkillAmount = 4000 } } }
+P.CoachWindowUpdate()
+local cw = _G.DaylightHealerAuraCoachWindow
+check("before a fight ends: no pop-up", not cw or cw._shown ~= true)
+P.Coach.ResetBaseline(); P.Coach.ReadFight()
+P.CoachWindowPop()
+cw = _G.DaylightHealerAuraCoachWindow
+check("a fight ends: it pops up", cw and cw._shown == true)
+local folded = cw and P.CoachWindowSummary and P.CoachWindowSummary()
+check("folded: one line, your overheal and how many heals", folded == "Overheal 42%  ·  1 heals", folded)
+Env.settings.coachWidget.show = "always"
+Env.settings.coachWidget.expanded = true
+P.CoachWindowUpdate()
+local first = P.CoachWindowRow and P.CoachWindowRow(1)
+check("opened: a row per heal with the rank, healed, overheal and %", first and first.name == "Greater Heal 4"
+    and first.healed == "5.5k" and first.over == "4k" and first.pct == "42%",
+    first and table.concat({ tostring(first.name), tostring(first.healed), tostring(first.over), tostring(first.pct) }, " "))
+Env.meter = { combatSpells = { { spellID = Env.SECRET, totalAmount = Env.SECRET, overkillAmount = Env.SECRET } } }
+ok, err = pcall(P.CoachWindowUpdate)
+check("mid-fight hidden numbers don't error (bars only)", ok, err)
+check("coach window mover: a fixed corner", Env.movers.coachWindow ~= nil and Env.movers.coachWindow.spot[1] == "TOPRIGHT")
+local cwp = _G.DaylightHealerAuraCoachWindow._point
+check("...the window hangs from its corner", cwp and cwp[2] == _G.DaylightHealerAuraCoachAnchor and cwp[1] == cwp[3])
+-- On the screen's left half it grows right (from its top left); low on the screen it grows up.
+local anc = _G.DaylightHealerAuraCoachAnchor
+local realCenter = anc.GetCenter
+anc.GetCenter = function() return 300, 700 end
+_G.DaylightHealerAuraCoachWindow.hungFrom = nil
+P.CoachWindowUpdate()
+check("left of the screen: from its top left", _G.DaylightHealerAuraCoachWindow._point[1] == "TOPLEFT", _G.DaylightHealerAuraCoachWindow._point[1])
+anc.GetCenter = function() return 1600, 200 end
+P.CoachWindowUpdate()
+check("low on the right: from its bottom right", _G.DaylightHealerAuraCoachWindow._point[1] == "BOTTOMRIGHT", _G.DaylightHealerAuraCoachWindow._point[1])
+anc.GetCenter = realCenter
+Env.settings.coachWidget, Env.meter = nil, nil
+P.CoachWindowUpdate()
+
+-- Cleanse stats: count and how fast.
+Env.settings.coachWidget = { enabled = true, where = "anywhere" }
+Env.combat = true
+Env.fire("PLAYER_REGEN_DISABLED")
+local realName2 = C_Spell.GetSpellName
+C_Spell.GetSpellName = function(id) if id == 988 then return "Dispel Magic" end return realName2(id) end
+Env.fire("UNIT_AURA", "party1", { addedAuras = { { isHarmful = true, dispelName = "Magic", auraInstanceID = 55 } } })
+Env.now = Env.now + 1.5
+Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cl", 988)
+Env.fire("UNIT_AURA", "party1", { removedAuraInstanceIDs = { 55 } })
+local cl = P.CleanseLine()
+check("a cleanse: counted, and how long the debuff was up", cl and cl:find("Cleanses 1") and cl:find("1%.5 s average"), cl)
+Env.fire("UNIT_AURA", "party1", { addedAuras = { { isHarmful = Env.SECRET, dispelName = Env.SECRET, auraInstanceID = Env.SECRET } } })
+check("hidden debuff details don't error", true)
+Env.dispels = { totalAmount = 3 }
+cl = P.CleanseLine()
+check("the meter's count when it's higher", cl and cl:find("Cleanses 3"), cl)
+C_Spell.GetSpellName = realName2
+Env.settings.coachWidget, Env.dispels, Env.combat = nil, nil, false
+Env.fire("PLAYER_REGEN_ENABLED")
+
+-- The pop-up: folded each time, gone after a while or at the next fight.
+Env.settings.coachWidget = { enabled = true, where = "anywhere" }
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9500, overkillAmount = 4000 } } }
+P.Coach.ResetBaseline(); P.Coach.ReadFight()
+P.CoachWindowPop()
+check("pop-up: folded", P.CoachWindowSummary() and _G.DaylightHealerAuraCoachWindow._shown)
+Env.now = Env.now + 50
+Env.tick(1.1)
+check("pop-up: gone after 45 seconds, folded", _G.DaylightHealerAuraCoachWindow._shown == false)
+P.CoachWindowPop()
+Env.fire("PLAYER_REGEN_DISABLED")
+check("pop-up: gone when the next fight starts", _G.DaylightHealerAuraCoachWindow._shown == false)
+Env.fire("PLAYER_REGEN_ENABLED")
+Env.meter = { combatSpells = {} }
+P.Coach.ResetBaseline(); P.Coach.ReadFight()
+P.CoachWindowPop()
+check("no heals that fight: no pop-up", _G.DaylightHealerAuraCoachWindow._shown == false)
+Env.settings.coachWidget, Env.meter = nil, nil
+
+-- Drinking: the mana bar shows (out of a fight, whatever else says), refilling, with time to full.
+Env.settings.layout = { show = "instance" }
+Env.settings.mana = { lowOOC = false }   -- 40% would remind you to drink; this is about drinking itself
+Env.combat, Env.instance = false, nil
+Env.mana, Env.manaMax = 400, 1000
+Env.auras = {}
+Env.fire("UNIT_AURA", "player")
+check("not drinking, open world: mana hidden", _G.DaylightHealerAuraMana._alpha == 0, _G.DaylightHealerAuraMana._alpha)
+Env.auras = { { name = "Drink", spellId = 430 } }
+Env.fire("UNIT_AURA", "player")
+check("drinking: mana shows anyway", _G.DaylightHealerAuraMana._alpha == 1, _G.DaylightHealerAuraMana._alpha)
+Env.tick(.3)
+Env.now = Env.now + 2
+Env.mana = 600
+Env.tick(.3)
+check("...refilling, with the time until full", P.Mana._panel.sub._text and P.Mana._panel.sub._text:find("^Drinking · full in"),
+    P.Mana._panel.sub._text)
+Env.settings.mana = { drinking = false, lowOOC = false }
+P.ApplyAlpha()
+check("Show while drinking off: hidden again", _G.DaylightHealerAuraMana._alpha == 0)
+Env.settings.mana, Env.settings.layout, Env.auras = nil, nil, {}
+Env.mana, Env.manaMax = 100, 100
+Env.fire("UNIT_AURA", "player")
+
+-- Mana spent, by what for.
+Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "always" }
+Env.combat = true
+Env.fire("PLAYER_REGEN_DISABLED")
+Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "m1", 10965)   -- Greater Heal, 600
+Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "m2", 10965)
+local realName3 = C_Spell.GetSpellName
+C_Spell.GetSpellName = function(id) if id == 988 then return "Dispel Magic" end return realName3(id) end
+local realCost3 = C_Spell.GetSpellPowerCost
+C_Spell.GetSpellPowerCost = function(id) if id == 988 then return { { type = 0, cost = 300 } } end return realCost3(id) end
+Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "m3", 988)
+local ml = P.ManaLine(false)
+check("mana spent: heals and cleanses, by share", ml == "Mana 1.5k  ·  heals 80%, cleanses 20%", ml)
+check("...and opened, the amounts", P.ManaLine(true) == "Mana 1.5k  ·  heals 1.2k  ·  cleanses 300", P.ManaLine(true))
+C_Spell.GetSpellName, C_Spell.GetSpellPowerCost = realName3, realCost3
+Env.combat = false
+Env.fire("PLAYER_REGEN_ENABLED")
+Env.settings.coachWidget = nil
+
+-- Remind me to drink: under half mana out of a fight, the bar shows, shaded, with "Drink".
+Env.settings.layout = { show = "instance" }
+Env.combat, Env.instance, Env.auras = false, nil, {}
+Env.mana, Env.manaMax = 300, 1000
+P.Mana.Refresh()
+P.ApplyAlpha()
+check("30% mana out of a fight: the bar shows to remind you", _G.DaylightHealerAuraMana._alpha == 1, _G.DaylightHealerAuraMana._alpha)
+check("...saying Drink", P.Mana._panel.sub._text == "Drink", P.Mana._panel.sub._text)
+local rimLow = P.Mana._panel.plates[1].rim._color
+check("...shaded toward orange (not the plain blue)", rimLow and rimLow[1] > .5, rimLow and rimLow[1])
+Env.mana = 800
+P.Mana.Refresh()
+P.ApplyAlpha()
+check("80% mana: no reminder", _G.DaylightHealerAuraMana._alpha == 0, _G.DaylightHealerAuraMana._alpha)
+Env.mana, Env.manaMax = Env.SECRET, Env.SECRET
+ok, err = pcall(P.ApplyAlpha)
+check("in a dungeon (mana hidden): no error, the game's curve decides", ok and rawequal(_G.DaylightHealerAuraMana._alpha, Env.SECRET),
+    err or tostring(_G.DaylightHealerAuraMana._alpha))
+Env.mana, Env.manaMax = 100, 100
+Env.settings.layout = nil
+P.Mana.Refresh()
+P.ApplyAlpha()
+
+-- The lessons: healing per mana, the mix, regen, pushback, how low the tank got.
+Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "always", expanded = true }
+Env.combat = true
+Env.fire("PLAYER_REGEN_DISABLED")
+-- 5 casts of Greater Heal 4 (600 mana) and 5 of Heal 2 (370 mana).
+local realName4, realCost4, realDesc4 = C_Spell.GetSpellName, C_Spell.GetSpellPowerCost, C_Spell.GetSpellDescription
+C_Spell.GetSpellName = function(id) if id == 2055 then return "Heal" end if id == 139 then return "Renew" end return realName4(id) end
+C_Spell.GetSpellPowerCost = function(id) if id == 2055 then return { { type = 0, cost = 100 } } end return realCost4(id) end
+for i = 1, 5 do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g" .. i, 10965) end
+for i = 1, 5 do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "h" .. i, 2055) end
+-- Pushed back 3 times; a 30 s fight casting nonstop (inside the five-second rule throughout).
+for _ = 1, 3 do Env.fire("UNIT_SPELLCAST_DELAYED", "player") end
+for _ = 1, 30 do
+    Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 10965)
+    Env.tick(1)
+end
+P.Tank.lowest = 18
+Env.meter = { combatSpells = {
+    { spellID = 10965, totalAmount = 9500, overkillAmount = 4000 },
+    { spellID = 2055, totalAmount = 4000, overkillAmount = 0 },
+    { spellID = 139, totalAmount = 2000, overkillAmount = 1000 },
+} }
+Env.combat = false
+P.CoachWindowUpdate()
+local lessons = table.concat(P.CoachLessons({
+    { id = 10965, name = "Greater Heal 4", total = 9500, over = 4000, casts = 5 },
+    { id = 2055, name = "Heal 2", total = 4000, over = 0, casts = 5 },
+    { id = 139, name = "Renew 10", total = 2000, over = 1000, casts = 4 },
+}), " | ")
+check("lesson: one rank heals far more per mana", lessons:find("Heal 2 heals 8%.0 per mana, Greater Heal 4 only 1%.8"), lessons)
+check("lesson: a HoT overhealing", lessons:find("Renew overhealed 50%%"), lessons)
+check("lesson: regen hardly ran", lessons:find("Your regen ran only"), lessons)
+check("lesson: pushed back", lessons:find("pushed your casts back 3 times"), lessons)
+check("lesson: how low the tank got", lessons:find("The tank dropped to 18%%"), lessons)
+local r1 = P.CoachWindowRow(1)
+-- Greater Heal 4: 5,500 landed over 35 casts of 600 mana = 0.26 per mana.
+check("opened rows show healing per mana", r1 and r1.hpm == "0.3", r1 and r1.hpm)
+P.Tank.lowest = nil
+C_Spell.GetSpellName, C_Spell.GetSpellPowerCost, C_Spell.GetSpellDescription = realName4, realCost4, realDesc4
+Env.settings.coachWidget, Env.meter = nil, nil
+
+-- The meter leaving overheal out (all 0): unknown, not "0%".
+Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "always" }
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 3287, overkillAmount = 0 }, { spellID = 139, totalAmount = 2983, overkillAmount = 0 } } }
+P.Coach.ResetBaseline(); P.Coach.ReadFight()
+P.CoachWindowUpdate()
+check("overheal all 0: said to be not reported", P.CoachWindowSummary() == "2 heals  ·  overheal not reported", P.CoachWindowSummary())
+Env.settings.coachWidget, Env.meter = nil, nil
+P.CoachWindowUpdate()
+
+-- One fight's numbers: the difference from the totals kept at the end of the one before.
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 6000, overkillAmount = 0 } } }
+local f1 = P.Coach.ReadFight()
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9000, overkillAmount = 0 }, { spellID = 2060, totalAmount = 6113, overkillAmount = 0 } } }
+local f2 = P.Coach.ReadFight()
+check("a fight is what it added: 9,000 - 6,000", f2.spells[10965] and f2.spells[10965].total == 3000,
+    f2.spells[10965] and f2.spells[10965].total)
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9000, overkillAmount = 0 }, { spellID = 2060, totalAmount = 6113, overkillAmount = 0 } } }
+local f3 = P.Coach.ReadFight()
+check("a heal not cast this fight isn't listed", f3.spells[2060] == nil and #f3.list == 0, #f3.list)
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 500, overkillAmount = 0 } } }
+local f4 = P.Coach.ReadFight()
+check("the meter starting over: the whole amount", f4.spells[10965] and f4.spells[10965].total == 500)
+_ = f1
+Env.meter = nil
+
+-- Healing per mana for the fight, against your usual.
+Env.settings.coachWidget = { enabled = true, where = "anywhere" }
+local function fightWith(landed, casts)
+    Env.combat = true
+    Env.fire("PLAYER_REGEN_DISABLED")
+    for i = 1, casts do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "r" .. i, 10965) end   -- 600 mana each
+    Env.combat = false
+    Env.meter = { combatSpells = { { spellID = 10965, totalAmount = landed, overkillAmount = 0 } } }
+    P.Coach.ResetBaseline(); P.Coach.ReadFight()
+    P.CoachWindowPop()
+end
+fightWith(6000, 2)   -- 5.0 per mana
+fightWith(6000, 2)
+fightWith(3000, 2)   -- 2.5: well below the usual 5.0
+local lessons2 = table.concat(P.CoachLessons({ { id = 10965, name = "Greater Heal 4", total = 3000, over = 0, casts = 2 } }), " | ")
+check("the fight's healing per mana, below your usual: a lesson", lessons2:find("2%.5 healing per mana, below your usual"), lessons2)
+check("...naming where the mana went", lessons2:find("Most of your mana went to Greater Heal 4"), lessons2)
+Env.settings.coachWidget, Env.meter = nil, nil
+P.CoachWindowUpdate()
+
+-- A lesson that comes again: marked, with the next one shown too.
+Env.settings.coachWidget = { enabled = true, where = "anywhere" }
+local function regenFight()
+    Env.combat = true
+    Env.fire("PLAYER_REGEN_DISABLED")
+    for _ = 1, 25 do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "a", 10965); Env.tick(1) end
+    for _ = 1, 3 do Env.fire("UNIT_SPELLCAST_DELAYED", "player") end
+    Env.combat = false
+    Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9000, overkillAmount = 0 } } }
+    P.Coach.ResetBaseline(); P.Coach.ReadFight()
+    P.CoachWindowPop()
+end
+regenFight()
+local function footerText() return P.CoachWindowFooter and P.CoachWindowFooter() end
+local first = footerText()
+regenFight()
+local second = footerText()
+check("the first time: one lesson", first and not first:find("Again") and not first:find("\n"), first)
+check("again next fight: marked, with the next lesson under it", second and second:find("^Again: ") and second:find("\n"), second)
+Env.settings.coachWidget, Env.meter = nil, nil
+P.CoachWindowUpdate()
+
+-- Pops up, then shrinks to its title instead of going.
+Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "collapse" }
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9500, overkillAmount = 0 } } }
+P.Coach.ResetBaseline(); P.Coach.ReadFight()
+P.CoachWindowPop()
+local cwin = _G.DaylightHealerAuraCoachWindow
+check("collapse: pops up", cwin._shown == true and (cwin._h or 0) > 28)
+Env.now = Env.now + 50
+Env.tick(1.1)
+check("...then shrinks to its title, still shown", cwin._shown == true and cwin._h == 28, tostring(cwin._shown) .. " " .. tostring(cwin._h))
+Env.combat = true
+Env.fire("PLAYER_REGEN_DISABLED")
+check("...and stays shrunk through the next fight", cwin._shown == true and cwin._h == 28)
+Env.combat = false
+Env.fire("PLAYER_REGEN_ENABLED")
+Env.settings.coachWidget, Env.meter = nil, nil
+P.CoachWindowUpdate()
+
+-- More length, more plates (not wider gaps).
+local before = #P.Tank._panel.plates
+Env.settings.tank = { length = 1.4 }
+Env.module.OnSettingChanged(nil, "tank.length")
+check("a longer tank arc gets more plates", #P.Tank._panel.plates > before, before .. " -> " .. #P.Tank._panel.plates)
+check("...at the same spacing", math.abs(P.Tank._panel.arcLength / #P.Tank._panel.plates - 9) < 1.2,
+    P.Tank._panel.arcLength / #P.Tank._panel.plates)
+Env.settings.layout = { radius = 250 }
+Env.module.OnSettingChanged(nil, "layout.radius")
+check("a bigger ring: more plates on the shield column too", #P.Shield._panel.plates > 16, #P.Shield._panel.plates)
+Env.settings.tank, Env.settings.layout = nil, nil
+Env.module.OnSettingChanged(nil, "layout.radius")
+
+-- Settings saved under the folder's old name (before the first release) come over, once.
+Env.settings.migrated = nil
+DaylightUI.DB = { Active = function() return { modules = { DaylightHealerAura = { layout = { radius = 175 }, mana = { position = "left" } } } } end }
+Env.module.OnEnable()
+check("old settings come over", P.Get("layout.radius") == 175 and P.Get("mana.position") == "left", P.Get("layout.radius"))
+local kept = 0
+for _ in pairs(Env.settings.layout or {}) do kept = kept + 1 end
+check("...one by one, so the rest keep their defaults", kept == 1 and P.Get("layout.plateSize") == 18, kept)
+Env.settings.layout = { radius = 130 }
+Env.module.OnEnable()
+check("...only once", P.Get("layout.radius") == 130, P.Get("layout.radius"))
+DaylightUI.DB = nil
+Env.settings.layout, Env.settings.mana = nil, nil
+Env.module.OnSettingChanged(nil, "layout.radius")
+
+-- The sample (Test frame): the full pop-up with its own numbers, even after the coach shrank.
+Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "collapse" }
+Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9500, overkillAmount = 0 } } }
+P.Coach.ResetBaseline(); P.Coach.ReadFight()
+P.CoachWindowPop()
+Env.now = Env.now + 50
+Env.tick(1.1)
+check("shrunk first", _G.DaylightHealerAuraCoachWindow._h == 28)
+Env.unlocked = true
+P.CoachWindowUpdate()
+check("Test frame: the full pop-up, not the shrunk bar", _G.DaylightHealerAuraCoachWindow._h > 28, _G.DaylightHealerAuraCoachWindow._h)
+check("...with its own numbers", P.CoachWindowSummary() == "4 heals  ·  overheal not reported", P.CoachWindowSummary())
+check("...and its lesson shown", P.CoachWindowFooter() and P.CoachWindowFooter():find("per mana"), P.CoachWindowFooter())
+Env.unlocked = false
+Env.settings.coachWidget, Env.meter = nil, nil
+P.CoachWindowUpdate()
+
+-- With the coach window on, the old card's sample stays away in Test frame / unlock.
+Env.unlocked = true
+Env.handlers.UnlockChanged()
+check("the card's sample stays away while the coach window is on", not _G.DaylightHealerAuraCoach or _G.DaylightHealerAuraCoach._shown ~= true)
+Env.unlocked = false
+Env.handlers.UnlockChanged()
+
+realPrint(("%d passed, %d failed\n"):format(passed, failed))
+os.exit(failed == 0 and 0 or 1)

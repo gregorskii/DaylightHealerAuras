@@ -1,0 +1,33 @@
+name: Release
+
+# Push a tag like v0.2.0: the tests run, the add-on is zipped with its version
+# filled in, and a GitHub release is made with the notes from CHANGELOG.md.
+# CurseForge is uploaded by hand (Forever is not a game version the common
+# packagers know yet): see docs/RELEASING.md.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y luajit zip
+      - run: tests/run.sh
+      - name: Package
+        run: tools/package.sh "${GITHUB_REF_NAME#v}"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          tools/notes.sh "$version" > dist/notes.md
+          pre=""
+          case "$version" in *-*) pre="--prerelease" ;; esac   # v0.1.0-alpha: a pre-release
+          gh release create "$GITHUB_REF_NAME" "dist/DaylightHealerAuras-$version-forever.zip" \
+            --title "Healer Auras (DaylightUI Plugin) $version" --notes-file dist/notes.md --verify-tag $pre

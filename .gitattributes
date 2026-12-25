@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.png binary
+*.tga binary
+
+# Not part of the add-on download
+/.github export-ignore
+/tests export-ignore
+/tools export-ignore
+/docs export-ignore
+/.luacheckrc export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.editorconfig export-ignore
