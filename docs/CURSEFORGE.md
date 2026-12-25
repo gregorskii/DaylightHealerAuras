@@ -6,7 +6,7 @@ Everything a healer watches sits on one ring around your character: your shield,
 
 ## The ring
 
-- **Tank** (above): the tank's health, green to orange to red, with **heals on their way** and your **HoT healing still to come** drawn past it. It **flashes** when they drop fast and turns **violet with "STUNNED 3s"** when they're stunned, feared or polymorphed. The tank is found for you: their role, else whoever is holding the mobs, else a warrior, paladin or druid.
+- **Tank** (above): the tank's health in your color theme's high, getting low and low, with **heals on their way** and your **HoT healing still to come** drawn past it. It **flashes** when they drop fast and changes color with **"STUNNED 3s"** when they're stunned, feared or polymorphed. The tank is found for you: their role, else whoever is holding the mobs, else a warrior, paladin or druid.
 - **Shield** (right): your Power Word: Shield draining as it absorbs, tinted while Weakened Soul is on you.
 - **Threat** (left): how close you are to pulling a mob off the tank, on the mob you're closest to pulling. Safe, a warning (pulsing), then danger.
 - **Mana** (below): your mana, the **five-second rule** (dim while your regen is paused), and in a fight how long it lasts at your pace. Out of a fight under half mana it shows anyway, shading toward red with **Drink**; while you drink it refills with the time until full.
