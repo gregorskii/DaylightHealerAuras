@@ -8,8 +8,8 @@ if P.Plugin.off then return end
 local api = P.API.For(P.ID)
 -- First-time defaults: where a healer needs it (dungeons and raids), dimmed between pulls.
 -- radius: the ring every piece sits on, around the character.
-P.defaults.layout = { radius = 120, alpha = 1, idleAlpha = .5, track = .15, labels = "inside", show = "instance", stack = "rings", round = 1, plateSize = 18,
-
+P.defaults.layout = { radius = 120, track = .15, labels = "inside", show = "instance", stack = "rings", round = 1, plateSize = 18,
+    style = "plates", fade = "none", colors = "daylight",
     anchor = "own", laneGap = 22 }
 
 local center = CreateFrame("Frame", "DaylightHealerAuraCenter", UIParent)
@@ -111,11 +111,26 @@ end
 -- Pieces placed so far, so their visibility can follow the fight, the group and the zone.
 local placed = {}
 
+-- Opacity & fade: Daylight UI's own fade (the same choices as its frames: always, out of combat, in
+-- combat, until mouseover; how far, the delay). Drinking with the mana bar showing for it, /dui
+-- unlock and the Test frame bring it back. With an older Daylight UI the plugin fades it itself.
+P.defaults.fade = { mode = "ooc", alpha = .5, opacity = 1, mouseover = false, delay = 2 }
+P.FADE_MODES = { never = "Always", ooc = "Fade out of combat", combat = "Fade in combat", always = "Fade until mouseover" }
+P.FADE_MODE_ORDER = { "never", "ooc", "combat", "always" }
+local function Wake() return P.Unlocked() or DrinkShows("mana") end
+local okFade, fadeOn = pcall(api.RegisterFade, { key = "aura", frames = function() return { center } end,
+    scope = P.ID, path = "fade", page = P.ID .. ".main", float = false, wake = function() return Wake() == true end })
+P.DaylightFade = okFade and fadeOn == true
+
 function P.ApplyAlpha()
-    local alpha = P.Get("layout.alpha") or 1
-    -- Out of a fight it dims, unless you're drinking with the mana bar showing for it.
-    if not Fighting() and not P.Unlocked() and not DrinkShows("mana") then alpha = alpha * (P.Get("layout.idleAlpha") or 1) end
-    center:SetAlpha(alpha)
+    if not P.DaylightFade then
+        local opacity = P.Get("fade.opacity") or 1
+        local mode = P.Get("fade.mode") or "ooc"
+        local faded = math.min(opacity, P.Get("fade.alpha") or .5)
+        local fighting = Fighting()
+        local away = (mode == "ooc" and not fighting) or (mode == "combat" and fighting) or mode == "always"
+        center:SetAlpha((away and not Wake()) and faded or opacity)
+    end
     -- A hidden piece goes see-through rather than hidden, so it keeps tracking (a shield cast
     -- before the fight, the five-second rule) and shows the moment it should.
     for piece, holder in pairs(placed) do
@@ -270,12 +285,10 @@ local function Middle(row)
     return row[a].body, a == b and 0 or LaneStep() / 2   -- the next lane is to the right on screen
 end
 
-local GAP_PLATES = 4
-
 -- A number in the middle of its piece, in a gap.
 local function Inside(entry)
     local panel, label = entry.panel, entry.label
-    panel:SetGap(GAP_PLATES)
+    panel:SetGap(P.GapPlates())   -- the same room on every Style
     P.LabelSize(label, true, true)
     label:ClearAllPoints()
     if entry.pos == "above" or entry.pos == "below" then

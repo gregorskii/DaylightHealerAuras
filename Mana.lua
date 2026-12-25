@@ -64,7 +64,7 @@ local function ManaPalette()
         local c = P.Get("mana.customColor")
         if type(c) == "table" and c[1] then return P.Panel.FromColor(c[1], c[2], c[3]) end
     end
-    return P.Panel.COLORS.blue
+    return P.ThemeColor("mana")
 end
 
 -- Drinking: how fast your mana comes back, from plain readings since you sat down.
@@ -89,12 +89,13 @@ end
 
 local function LowAt() return math.max(.1, math.min(.9, P.Get("mana.lowAt") or .5)) end
 
-local lowCurves, lowAlpha, lowAt
+local lowCurves, lowAlpha, lowAt, lowFor
 local function LowCurves()
-    if lowAt == LowAt() and lowCurves ~= nil then return lowCurves or nil, lowAlpha end
-    lowAt, lowCurves, lowAlpha = LowAt(), false, nil
+    local key = P.ThemeKey() .. ":" .. tostring(P.Get("mana.color"))
+    if lowAt == LowAt() and lowFor == key and lowCurves ~= nil then return lowCurves or nil, lowAlpha end
+    lowAt, lowFor, lowCurves, lowAlpha = LowAt(), key, false, nil
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
-    local blue, orange, red = P.Panel.COLORS.blue, P.Panel.COLORS.orange, P.Panel.COLORS.red
+    local blue, orange, red = ManaPalette(), P.ThemeColor("warn"), P.ThemeColor("bad")
     local stops = { { 0, red }, { lowAt * .5, orange }, { lowAt, blue }, { 1, blue } }
     local made = {}
     for layer = 1, 3 do
@@ -122,6 +123,22 @@ local function LowCurves()
     return made, lowAlpha
 end
 
+-- Seen below 100%, see-through at full (Hide when full, for a hidden number).
+local fullCurve
+local function FullCurve()
+    if fullCurve ~= nil then return fullCurve or nil end
+    fullCurve = false
+    if not (C_CurveUtil and C_CurveUtil.CreateCurve) then return nil end
+    local ok, a = pcall(C_CurveUtil.CreateCurve)
+    if not ok or not a then return nil end
+    if Enum and Enum.LuaCurveType and a.SetType and Enum.LuaCurveType.Step then pcall(a.SetType, a, Enum.LuaCurveType.Step) end
+    pcall(a.AddPoint, a, 0, 1)
+    pcall(a.AddPoint, a, .999, 1)
+    pcall(a.AddPoint, a, 1, 0)
+    fullCurve = a
+    return a
+end
+
 -- How seen the bar should be for low mana out of a fight: 1 or 0, plain or from the game's curve.
 function P.Mana.LowAlpha()
     if not P.Get("mana.lowOOC") or P.Fighting() then return nil end
@@ -140,7 +157,7 @@ local function PaintLow(c, m)
         local f = c / m
         local at = LowAt()
         local function mix(a, b, t) return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t } end
-        local blue, orange, red = P.Panel.COLORS.blue, P.Panel.COLORS.orange, P.Panel.COLORS.red
+        local blue, orange, red = ManaPalette(), P.ThemeColor("warn"), P.ThemeColor("bad")
         local pal = {}
         for layer = 1, 3 do
             if f >= at then pal[layer] = blue[layer]
@@ -172,6 +189,7 @@ local function Draw()
     local drinking = P.Get("mana.drinking") and P.Drinking()
     if not drinking then drinkStart = nil end
     if P.Unlocked() then
+        panel.frame:SetAlpha(1)
         panel:Paint(ManaPalette())
         panel:Show(64, 100, P.Get("mana.text") and "64%" or nil)
         return
@@ -183,6 +201,16 @@ local function Draw()
     local low = P.Get("mana.lowOOC") and not Fighting() and not drinking
     if not (low and PaintLow(c, m)) then panel:Paint(ManaPalette()) end
     if not panel:Show(cur, most, P.Get("mana.text") and Label(cur, most) or nil) then return end
+    -- Hide when full, for a number the game hides: its own curve fades the bar out at 100%.
+    local fade = 1
+    if not drinking and P.Get("mana.hideFull") and not Fighting() and not (c and m) then
+        local a = FullCurve()
+        if a and UnitPowerPercent then
+            local ok, v = pcall(UnitPowerPercent, "player", MANA, false, a)
+            if ok and (P.IsSecret(v) or type(v) == "number") then fade = v end
+        end
+    end
+    if not pcall(panel.frame.SetAlpha, panel.frame, fade) then panel.frame:SetAlpha(1) end
     if low then
         panel:SubText("Drink", 1, .75, .45)
         return

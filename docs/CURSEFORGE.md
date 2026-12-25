@@ -13,6 +13,13 @@ Everything a healer watches sits on one ring around your character: your shield,
 
 Every piece is plates on a true circle: the same size and spacing everywhere, as big as you like (**Ring size**), pieces sharing a side stacked as concentric rings or bundled into one shape. Each piece can sit on any side, have its own size, and show always, in a fight, in a group, or in dungeons and raids (the default). When you're not healing (your role, else your talents), you choose which pieces still show.
 
+## Make it yours
+
+- **Six styles:** Plates (short glowing rungs), Ribbon (one solid band), Pips (big round dots), Hairline (a thin glowing line), Neon (white-hot rungs in a halo) and Blocks (rounded segments).
+- **Six color themes** for high, getting low and low on the tank's health, your threat and your mana: Daylight UI's own, Classic, Colorblind, Ember, Frost and Quiet.
+- **Fade along the bar:** a tail that brightens toward the fill's end, soft ends that feather off, or both.
+- **Daylight UI's own fade:** fade out of combat, in combat or until mouseover, as far and as late as you like, like the rest of your UI.
+
 ## HoT prediction
 
 The healing your Renew (and group members' HoTs) still has to do, drawn on Daylight UI's health bars in its own color and pattern, apart from incoming heals.
@@ -38,7 +45,7 @@ It can stay up, pop up then go, or pop up then shrink to a slim bar between figh
 
 ## Settings
 
-`/dui` → **Plugins → Healer Auras**, or `/dui aura`. Move it with `/dui unlock`, or line it up with Daylight UI's proc alerts. `/dui aura debug` and `/dui aura coach debug` print what the game tells the plugin, for bug reports.
+`/dui` → **Plugins → Healer Auras**, or `/dui aura`: four tabs (Ring, Pieces, Coach, Group), with a Fine-tune card for each piece's size and place. Move it with `/dui unlock`, or line it up with Daylight UI's proc alerts. `/dui aura debug` and `/dui aura coach debug` print what the game tells the plugin, for bug reports.
 
 ## Notes
 

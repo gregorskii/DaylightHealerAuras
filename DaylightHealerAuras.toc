@@ -13,6 +13,7 @@
 ## Group: DaylightHealerAuras
 
 Core.lua
+Style.lua
 Layout.lua
 Panel.lua
 ShieldPanel.lua

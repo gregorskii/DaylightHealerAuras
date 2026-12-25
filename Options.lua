@@ -13,6 +13,7 @@ local HOT = { color = { 1, .78, .25, .6 }, pattern = "diagonal" }
 P.defaults.hotPrediction = P.CLASS == nil or P.CLASS == "PRIEST" or P.CLASS == "DRUID"
 P.defaults.welcomed = false
 P.defaults.migrated = false
+P.defaults.migrated2 = false
 P.defaults.hotAppearance = HOT
 
 -- A saved color as { r, g, b, a } with every part a number: a color picker can save { r = ... }
@@ -81,10 +82,47 @@ local function hotOff() return P.Get("hotPrediction") == false end
 
 local function off(key) return function(get) return not get(key) end end
 
-local function ORDER(piece)
-    return { type = "slider", key = piece .. ".order", label = "Order", min = 1, max = 4, step = 1,
-        desc = "When pieces share a side they stack outward from your character: 1 is closest.",
-        disabled = off(piece .. ".enabled") }
+-- A piece's position: a column at either side, or an arc above or below.
+local SIDES = { left = "Left (column)", right = "Right (column)", above = "Above (arc)", below = "Below (arc)" }
+local SIDE_ORDER = { "left", "right", "above", "below" }
+
+-- Fine-tune: one card for the size and place of whichever piece is picked, instead of the same rows
+-- on every piece's card.
+P.defaults.tune = "shield"
+local TUNE_VALUES = { shield = "Shield", threat = "Threat", mana = "Mana", tank = "Tank" }
+local TUNE_ORDER = { "shield", "threat", "mana", "tank" }
+local function Tune(row, field, fallback)
+    local function piece() return TUNE_VALUES[P.Get("tune")] and P.Get("tune") or "shield" end
+    row.key = "tuneRow." .. field
+    row.get = function()
+        local v = P.Get(piece() .. "." .. field)
+        if v == nil then return fallback end
+        return v
+    end
+    row.set = function(v) return P.Set(piece() .. "." .. field, v) end
+    row.default = function()
+        local d = P.defaults[piece()]
+        local v = type(d) == "table" and d[field]
+        if v == nil then return fallback end
+        return v
+    end
+    row.disabled = function() return not P.Get(piece() .. ".enabled") end
+    return row
+end
+
+-- The heal coach in one choice: the window (with everything), a card or a chat line with the top
+-- lesson, or off. Saved as the two switches it always was.
+local COACH_VALUES = { window = "A window with the details", card = "A card with the top lesson", chat = "A line in chat", off = "Off" }
+local COACH_ORDER = { "window", "card", "chat", "off" }
+local function CoachMode()
+    if P.Get("coachWidget.enabled") then return "window" end
+    if P.Get("coach.enabled") then return P.Get("coach.show") == "chat" and "chat" or "card" end
+    return "off"
+end
+local function SetCoachMode(v)
+    P.Set("coachWidget.enabled", v == "window")
+    P.Set("coach.enabled", v ~= "off")
+    if v == "card" or v == "chat" then P.Set("coach.show", v) end
 end
 
 -- Show: when the aura, or one piece, is on screen.
@@ -116,6 +154,21 @@ DUI:RegisterModule(P.ID, {
             if type(old) == "table" then copy(nil, old) end
             P.Set("migrated", true)
         end
+        -- 0.2: Opacity and Out of a fight became Daylight UI's fade (Opacity & fade), and threat's own
+        -- colors the color theme (Look > Colors). Only what you'd changed is carried over.
+        if not P.Get("migrated2") then
+            local ok, mine = pcall(function() return DaylightUI.DB.Active().modules[P.ID] end)
+            local layout = ok and type(mine) == "table" and type(mine.layout) == "table" and mine.layout or {}
+            local alpha, idle = tonumber(layout.alpha), tonumber(layout.idleAlpha)
+            if alpha then P.Set("fade.opacity", alpha) end
+            if idle then
+                if idle >= 1 then P.Set("fade.mode", "never")
+                else P.Set("fade.alpha", (alpha or 1) * idle) end
+            end
+            local threat = ok and type(mine) == "table" and type(mine.threat) == "table" and mine.threat or {}
+            if threat.palette == "colorblind" or threat.palette == "classic" then P.Set("layout.colors", threat.palette) end
+            P.Set("migrated2", true)
+        end
         RefreshAll()
         -- The first time: where the settings are, and how to see the aura out of a fight.
         if not P.Get("welcomed") then
@@ -130,234 +183,186 @@ DUI:RegisterModule(P.ID, {
         { id = "main", label = "Healer Auras", sample = P.BuildSample,
           -- The page header's Test frame switch: the aura on screen with sample amounts.
           preview = { "plugin." .. P.ID .. "." .. P.TEST_PART },
-          desc = "A healer's HUD around your character. Move it with /dui unlock.",
+          desc = "A healer's HUD around your character. /dui unlock moves it; /dui aura debug prints what the game tells it, for bug reports.",
           groups = {
-            { label = "Layout", items = {
-                { type = "dropdown", key = "layout.show", label = "When the aura shows", values = P.SHOW_VALUES, order = P.SHOW_ORDER,
-                  desc = "When the aura is on screen. Each piece can follow this or have its own (When it shows, in each piece's card). /dui unlock always shows it." },
+            -- Ring ---------------------------------------------------------------------------
+            { label = "Ring", tab = "Ring", items = {
+                { type = "dropdown", key = "layout.show", label = "When it shows", values = P.SHOW_VALUES, order = P.SHOW_ORDER,
+                  desc = "When the aura is on screen. Each piece can follow this or have its own (Pieces tab). /dui unlock always shows it." },
                 { type = "slider", key = "layout.radius", label = "Ring size", min = 60, max = 300, step = 5, unit = "px",
-                  desc = "How far from your character the pieces sit: the ring they're all on. Raise it if the bottom arc covers your target or party frames." },
-                { type = "slider", key = "layout.alpha", label = "Opacity", min = .2, max = 1, step = .05, unit = "%",
-                  desc = "How see-through the whole aura is." },
-                { type = "slider", key = "layout.idleAlpha", label = "Out of a fight", min = 0, max = 1, step = .05, unit = "%",
-                  desc = "Fades the aura while you're not fighting, to this share of its opacity. 100% keeps it as it is; 0% hides it until a fight starts." },
-                { type = "slider", key = "layout.plateSize", label = "Plate size", min = 8, max = 36, step = 1, unit = "px",
-                  desc = "How thick every bar is, unless a piece has its own (Own plate size, in its card). In a bundle, a lane stays within Lane spacing." },
-                { type = "slider", key = "layout.round", label = "Roundness", min = 0, max = 1, step = .05, unit = "%",
-                  desc = "How far the pieces bend toward a circle around your character. 0% keeps gentle curves; 100% bends each to the circle through its distance from you." },
+                  desc = "How far from your character the pieces sit: the ring they're all on." },
                 { type = "dropdown", key = "layout.anchor", label = "Line up with",
-                  values = { own = "Its own spot (move it with /dui unlock)", procs = "Daylight UI's proc alerts" },
-                  order = { "own", "procs" },
-                  desc = "Daylight UI's proc alerts sit where you put the middle of your character. Lined up with them, the aura centers there too, and moving the proc alerts in /dui unlock moves it with them.",
+                  values = { own = "Its own spot (/dui unlock)", procs = "Daylight UI's proc alerts" }, order = { "own", "procs" },
+                  desc = "Lined up with Daylight UI's proc alerts, the aura centers where they sit and moves with them.",
                   disabled = function() return not P.Read(P.API.GetFrame, "procs") end },
-                { type = "dropdown", key = "layout.stack", label = "Stacking",
-                  values = { rings = "Rings: each piece its own column, nested", bundle = "Bundle: one shape, a thin lane each" },
-                  order = { "rings", "bundle" },
-                  desc = "How pieces sharing a side sit together. Bundle makes them one column (or arc) of thin lanes with their numbers in a row: cleanest with all three on one side." },
-                { type = "slider", key = "layout.laneGap", label = "Lane spacing", min = 12, max = 40, step = 1, unit = "px",
-                  desc = "In a bundle, how far apart the lanes sit.",
-                  disabled = function(get) return get("layout.stack") ~= "bundle" end },
-                { type = "dropdown", key = "layout.labels", label = "Numbers",
-                  values = { inside = "In the piece", ["end"] = "At the end", off = "Off" }, order = { "inside", "end", "off" },
-                  desc = "In the piece: small, in a gap at each piece's middle, the same on every piece. At the end: past each piece's outer end, full size; a bundle shows only its most urgent number there." },
+            } },
+            { label = "Look", items = {
+                { type = "dropdown", key = "layout.style", label = "Style", values = P.STYLE_VALUES, order = P.STYLE_ORDER,
+                  desc = "Plates: short glowing rungs (from HALO). Ribbon: one solid band. Pips: big round dots. Hairline: a thin glowing line. Neon: white-hot rungs in a halo. Blocks: chunky rounded segments." },
+                { type = "dropdown", key = "layout.colors", label = "Colors", values = P.THEME_VALUES, order = P.THEME_ORDER,
+                  desc = "The colors for high, getting low and low: the tank's health, your threat and your mana, with the shield's and the stunned tank's to match." },
+                { type = "dropdown", key = "layout.fade", label = "Fade along the bar", values = P.FADE_VALUES, order = P.FADE_ORDER,
+                  desc = "Tail: the fill brightens toward where it ends (where the game shows the number). Soft ends: each piece feathers off at both tips." },
+                { type = "slider", key = "layout.plateSize", label = "Plate size", min = 8, max = 36, step = 1, unit = "px",
+                  desc = "How thick every bar is, unless a piece has its own (Fine-tune)." },
+                { type = "slider", key = "layout.round", label = "Roundness", min = 0, max = 1, step = .05, unit = "%",
+                  desc = "0% keeps gentle curves; 100% bends each piece to the circle around your character." },
                 { type = "slider", key = "layout.track", label = "Empty plates", min = 0, max = .5, step = .05, unit = "%",
-                  desc = "The empty part of the threat and mana pieces, drawn faintly so each reads as a whole arc or column. 0% hides it." },
-                { type = "text", label = "/dui unlock moves the whole aura." },
+                  desc = "The empty part of each piece, drawn faintly so it reads as a whole. 0% hides it." },
+                { type = "dropdown", key = "layout.labels", label = "Numbers",
+                  values = { inside = "In the piece", ["end"] = "At the end", off = "Off" }, order = { "inside", "end", "off" } },
+                { type = "dropdown", key = "layout.stack", label = "Pieces on one side",
+                  values = { rings = "Rings, nested", bundle = "Bundled into one shape" }, order = { "rings", "bundle" } },
+                { type = "slider", key = "layout.laneGap", label = "Lane spacing", min = 12, max = 40, step = 1, unit = "px",
+                  hidden = function(get) return get("layout.stack") ~= "bundle" end },
             } },
-            { label = "When I'm not healing", items = {
-                { type = "text", label = "WoW Forever has no specs: you're healing when your group role is Healer, or, with no role set, when most of your talents are in a healing tree (Holy for paladins, Discipline and Holy for priests, Restoration for druids and shamans; no talents yet counts too). The rest of the time, these pieces show or hide. Classes that don't heal always use these." },
-                { type = "toggle", key = "offspec.threat", label = "Threat", desc = "Pulling aggro matters for damage too." },
-                { type = "toggle", key = "offspec.mana", label = "Mana" },
-                { type = "toggle", key = "offspec.shield", label = "Shield", desc = "Shadow priests shield themselves too; warlocks have Voidwalker Sacrifice." },
-                { type = "toggle", key = "offspec.tank", label = "Tank", desc = "Keeping the tank up is the healer's job." },
+            { label = "Opacity & fade", items = {
+                { type = "slider", key = "fade.opacity", label = "Opacity", min = .2, max = 1, step = .05, unit = "%",
+                  desc = "How solid the aura is while shown." },
+                { type = "dropdown", key = "fade.mode", label = "Visible", values = P.FADE_MODES, order = P.FADE_MODE_ORDER,
+                  desc = "Fade out of combat: fades a while after a fight and comes back in one. Fade in combat: the other way round. Fade until mouseover: faded until your mouse is over it. Drinking, /dui unlock and the Test frame always bring it back." },
+                { type = "slider", key = "fade.alpha", label = "Faded opacity", min = 0, max = .9, step = .05, unit = "%",
+                  hidden = function(get) return get("fade.mode") == "never" end },
+                { type = "slider", key = "fade.delay", label = "Delay", min = 0, max = 30, step = .5,
+                  desc = "Seconds before it fades.", hidden = function(get) return get("fade.mode") == "never" end },
+                { type = "toggle", key = "fade.mouseover", label = "Show on mouseover",
+                  hidden = function(get) return get("fade.mode") == "never" end },
             } },
-            { label = "Shield", switch = "shield.enabled", items = {
+            -- Pieces -------------------------------------------------------------------------
+            { label = "Shield", tab = "Pieces", switch = "shield.enabled", items = {
                 { type = "toggle", key = "shield.enabled", label = "Show your shield",
-                  desc = "Your Power Word: Shield as a curved column of 20 plates that drain as it absorbs. A fresh shield fills them all." },
+                  desc = "Your Power Word: Shield draining as it absorbs." },
                 { type = "dropdown", key = "shield.side", label = "Position", values = { left = "Left", right = "Right" },
-                  desc = "The shield is a column, so left or right.", disabled = off("shield.enabled") },
-                { type = "slider", key = "shield.order", label = "Order", min = 1, max = 4, step = 1,
-                  desc = "When pieces share a side they stack outward from your character: 1 is closest. Ties go shield, threat, mana, tank.",
-                  disabled = off("shield.enabled") },
-                { type = "dropdown", key = "shield.colors", label = "Colors",
-                  values = { ["white-yellow"] = "White, yellow with Weakened Soul", ["white-orange"] = "White, orange with Weakened Soul",
-                      ["yellow-orange"] = "Yellow, orange with Weakened Soul", ["accent-orange"] = "Daylight UI's accent, orange with Weakened Soul" },
-                  order = { "white-yellow", "white-orange", "yellow-orange", "accent-orange" },
-                  desc = "The second color shows while Weakened Soul keeps you from shielding yourself again.",
-                  disabled = off("shield.enabled") },
+                  order = { "left", "right" }, disabled = off("shield.enabled") },
                 { type = "dropdown", key = "shield.show", label = "When it shows",
                   values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("shield.enabled") },
-                { type = "toggle", key = "shield.text", label = "Show the amount left",
-                  desc = "The shield's remaining absorb under the column.", disabled = off("shield.enabled") },
+                { type = "toggle", key = "offspec.shield", label = "Show when I'm not healing", disabled = off("shield.enabled") },
+                { type = "dropdown", key = "shield.colors", label = "Colors",
+                  values = { theme = "The color theme's", ["white-yellow"] = "White, yellow with Weakened Soul",
+                      ["white-orange"] = "White, orange with Weakened Soul", ["accent-orange"] = "Daylight UI's accent, orange with Weakened Soul" },
+                  order = { "theme", "white-yellow", "white-orange", "accent-orange" },
+                  desc = "The second color shows while Weakened Soul is on you.", disabled = off("shield.enabled") },
                 { type = "toggle", key = "shield.ownOnly", label = "Only your own shields",
-                  desc = "Shields other priests put on you are left out: the game often hides how strong they started.",
+                  desc = "Other priests' shields are left out: the game often hides how strong they started.",
                   disabled = off("shield.enabled") },
-                { type = "toggle", key = "shield.plateOwn", label = "Own plate size",
-                  desc = "Off: this bar is as thick as the others (Layout > Plate size). On: its own size below.", disabled = off("shield.enabled") },
-                { type = "slider", key = "shield.plateSize", label = "Plate size", min = 8, max = 36, step = 1, unit = "px",
-                  disabled = function(get) return not get("shield.enabled") or not get("shield.plateOwn") end },
-                { type = "slider", key = "shield.length", label = "Length", min = .6, max = 1.4, step = .05, unit = "%",
-                  desc = "How long the piece is. Its plates stay the Plate size.", disabled = off("shield.enabled") },
-                { type = "slider", key = "shield.nudge", label = "Distance from center", min = -80, max = 80, step = 2, unit = "px",
-                  desc = "Closer to your character than the ring, or further out.", disabled = off("shield.enabled") },
             } },
             { label = "Threat", switch = "threat.enabled", items = {
                 { type = "toggle", key = "threat.enabled", label = "Show your threat",
-                  desc = "How close you are to pulling a mob off the tank, on the mob you're closest to pulling. Full means it comes for you: safe, a warning from 80% (pulsing), then danger at 100% or once a mob is on you." },
-                { type = "dropdown", key = "threat.side", label = "Position",
-                  values = { left = "Left (column)", right = "Right (column)", above = "Above (arc)", below = "Below (arc)" },
-                  order = { "left", "right", "above", "below" }, disabled = off("threat.enabled") },
-                { type = "slider", key = "threat.order", label = "Order", min = 1, max = 4, step = 1,
-                  desc = "When pieces share a side they stack outward from your character: 1 is closest. Ties go shield, threat, mana, tank.",
-                  disabled = off("threat.enabled") },
-                { type = "dropdown", key = "threat.palette", label = "Colors",
-                  values = { daylight = "Daylight UI's (good, warning, bad)", classic = "Green, orange, red", colorblind = "Colorblind (blue, gold, magenta)" },
-                  order = { "daylight", "classic", "colorblind" }, disabled = off("threat.enabled") },
-                { type = "slider", key = "threat.warnAt", label = "Warn from", min = 50, max = 95, step = 5, unit = "%",
-                  desc = "The column turns to the warning color (and pulses) from this much of the tank's threat. 100% pulls the mob.",
-                  disabled = off("threat.enabled") },
-                { type = "toggle", key = "threat.pulse", label = "Pulse when close", disabled = off("threat.enabled") },
-                { type = "toggle", key = "threat.text", label = "Show the percent", disabled = off("threat.enabled") },
+                  desc = "How close you are to pulling a mob off the tank: safe, a warning, then danger." },
+                { type = "dropdown", key = "threat.side", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("threat.enabled") },
                 { type = "dropdown", key = "threat.show", label = "When it shows",
-                  values = SHOW_PIECE, order = SHOW_PIECE_ORDER, desc = "Threat only shows in a fight, when it has something to show.", disabled = off("threat.enabled") },
-                { type = "toggle", key = "threat.hideTank", label = "Hide when I'm the tank",
-                  desc = "When your group role is tank, holding threat is the job.", disabled = off("threat.enabled") },
-                { type = "toggle", key = "threat.plateOwn", label = "Own plate size",
-                  desc = "Off: this bar is as thick as the others (Layout > Plate size). On: its own size below.", disabled = off("threat.enabled") },
-                { type = "slider", key = "threat.plateSize", label = "Plate size", min = 8, max = 36, step = 1, unit = "px",
-                  disabled = function(get) return not get("threat.enabled") or not get("threat.plateOwn") end },
-                { type = "slider", key = "threat.length", label = "Length", min = .6, max = 1.4, step = .05, unit = "%",
-                  desc = "How long the piece is. Its plates stay the Plate size.", disabled = off("threat.enabled") },
-                { type = "slider", key = "threat.nudge", label = "Distance from center", min = -80, max = 80, step = 2, unit = "px",
-                  desc = "Closer to your character than the ring, or further out.", disabled = off("threat.enabled") },
+                  values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("threat.enabled") },
+                { type = "toggle", key = "offspec.threat", label = "Show when I'm not healing", disabled = off("threat.enabled") },
+                { type = "slider", key = "threat.warnAt", label = "Warn from", min = 50, max = 95, step = 5, unit = "%",
+                  desc = "The warning color (and the pulse) from this much of the tank's threat.", disabled = off("threat.enabled") },
+                { type = "toggle", key = "threat.pulse", label = "Pulse when close", disabled = off("threat.enabled") },
+                { type = "toggle", key = "threat.hideTank", label = "Hide when I'm the tank", disabled = off("threat.enabled") },
             } },
             { label = "Mana", switch = "mana.enabled", items = {
                 { type = "toggle", key = "mana.enabled", label = "Show your mana",
-                  desc = "Your mana as a curved bar of plates around your character, with the percent." },
-                { type = "dropdown", key = "mana.position", label = "Position",
-                  values = { below = "Below (arc)", above = "Above (arc)", left = "Left side (column)", right = "Right side (column)" },
-                  order = { "below", "above", "left", "right" },
-                  desc = "Pieces on the same side stack outward from your character in their Order.",
-                  disabled = off("mana.enabled") },
-                { type = "slider", key = "mana.order", label = "Order", min = 1, max = 4, step = 1,
-                  desc = "When pieces share a side they stack outward from your character: 1 is closest. Ties go shield, threat, mana, tank.",
-                  disabled = off("mana.enabled") },
-                { type = "dropdown", key = "mana.color", label = "Color",
-                  values = { aura = "Healer Auras' blue", daylight = "Daylight UI's mana color", custom = "One you pick" },
-                  order = { "aura", "daylight", "custom" }, disabled = off("mana.enabled") },
-                { type = "color", key = "mana.customColor", label = "Your color",
-                  disabled = function(get) return not get("mana.enabled") or get("mana.color") ~= "custom" end },
+                  desc = "Your mana, the five-second rule, and in a fight how long it lasts." },
+                { type = "dropdown", key = "mana.position", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("mana.enabled") },
                 { type = "dropdown", key = "mana.show", label = "When it shows",
                   values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("mana.enabled") },
-                { type = "toggle", key = "mana.text", label = "Show the percent", disabled = off("mana.enabled") },
+                { type = "toggle", key = "offspec.mana", label = "Show when I'm not healing", disabled = off("mana.enabled") },
+                { type = "dropdown", key = "mana.color", label = "Color",
+                  values = { aura = "The color theme's", daylight = "Daylight UI's mana color", custom = "One you pick" },
+                  order = { "aura", "daylight", "custom" }, disabled = off("mana.enabled") },
+                { type = "color", key = "mana.customColor", label = "Your color",
+                  hidden = function(get) return get("mana.color") ~= "custom" end, disabled = off("mana.enabled") },
                 { type = "toggle", key = "mana.forecast", label = "How long it lasts",
-                  desc = "In a fight, how long your mana lasts at the pace you've spent it over the last 20 seconds, under the percent: lasts ~45s. Red under 20 seconds. The game hides your mana in a fight, so it's worked out from your spells' costs and your regen.",
-                  disabled = off("mana.enabled") },
+                  desc = "In a fight: lasts ~45s at your pace, red under 20 seconds.", disabled = off("mana.enabled") },
                 { type = "toggle", key = "mana.fiveSecond", label = "Five-second rule",
-                  desc = "Spending mana stops your spirit regen for five seconds: the plates dim and the seconds left show beside the percent.",
-                  disabled = off("mana.enabled") },
+                  desc = "The plates dim while your spirit regen is paused.", disabled = off("mana.enabled") },
                 { type = "toggle", key = "mana.lowOOC", label = "Remind me to drink",
-                  desc = "Out of a fight with your mana under the level below, the mana bar shows (whatever When it shows says), shading from blue to orange to red as it runs out, with Drink. Works in dungeons too, where the game hides your mana.",
+                  desc = "Out of a fight under the level below, the bar shows anyway, shading toward red, with Drink.",
                   disabled = off("mana.enabled") },
                 { type = "slider", key = "mana.lowAt", label = "Remind under", min = .2, max = .8, step = .05, unit = "%",
-                  disabled = function(get) return not get("mana.enabled") or not get("mana.lowOOC") end },
+                  hidden = function(get) return not get("mana.lowOOC") end, disabled = off("mana.enabled") },
                 { type = "toggle", key = "mana.drinking", label = "Show while drinking",
-                  desc = "While you drink, the mana bar shows (out of a fight too, whatever When it shows says), pulsing softly as it refills, with the time until you're full where the game shows your mana.",
-                  disabled = off("mana.enabled") },
-                { type = "toggle", key = "mana.hideFull", label = "Hide when full out of a fight",
-                  disabled = off("mana.enabled") },
-                { type = "toggle", key = "mana.plateOwn", label = "Own plate size",
-                  desc = "Off: this bar is as thick as the others (Layout > Plate size). On: its own size below.", disabled = off("mana.enabled") },
-                { type = "slider", key = "mana.plateSize", label = "Plate size", min = 8, max = 36, step = 1, unit = "px",
-                  disabled = function(get) return not get("mana.enabled") or not get("mana.plateOwn") end },
-                { type = "slider", key = "mana.length", label = "Length", min = .6, max = 1.4, step = .05, unit = "%",
-                  desc = "How long the piece is. Its plates stay the Plate size.", disabled = off("mana.enabled") },
-                { type = "slider", key = "mana.nudge", label = "Distance from center", min = -80, max = 80, step = 2, unit = "px",
-                  desc = "Closer to your character than the ring, or further out.", disabled = off("mana.enabled") },
+                  desc = "The bar refills with the time until you're full.", disabled = off("mana.enabled") },
+                { type = "toggle", key = "mana.hideFull", label = "Hide when full out of a fight", disabled = off("mana.enabled") },
             } },
             { label = "Tank", switch = "tank.enabled", items = {
                 { type = "toggle", key = "tank.enabled", label = "Show the tank's health",
-                  desc = "The group's tank's health as an arc, so you watch it without looking down at the party frames. Green, orange under 50%, red under 25%, with a red flash when it drops fast." },
-                { type = "dropdown", key = "tank.who", label = "Tank",
-                  values = { auto = "Found for me", focus = "Your focus" }, order = { "auto", "focus" },
-                  desc = "Found for me: whoever has the tank role; with no roles set, whoever is holding the mobs in a fight, else a warrior, paladin or druid in the group (and they stay the tank until the group changes); else your focus.",
+                  desc = "The tank's health on the ring: high, getting low under 50%, low under 25%." },
+                { type = "dropdown", key = "tank.position", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("tank.enabled") },
+                { type = "dropdown", key = "tank.show", label = "When it shows",
+                  values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("tank.enabled") },
+                { type = "toggle", key = "offspec.tank", label = "Show when I'm not healing", disabled = off("tank.enabled") },
+                { type = "dropdown", key = "tank.who", label = "Tank", values = { auto = "Found for me", focus = "Your focus" },
+                  order = { "auto", "focus" },
+                  desc = "Found for me: the tank role; else whoever holds the mobs, else a warrior, paladin or druid; else your focus.",
                   disabled = off("tank.enabled") },
-                { type = "dropdown", key = "tank.position", label = "Position",
-                  values = { above = "Above (arc)", below = "Below (arc)", left = "Left (column)", right = "Right (column)" },
-                  order = { "above", "below", "left", "right" }, disabled = off("tank.enabled") },
-                ORDER("tank"),
-                { type = "dropdown", key = "tank.show", label = "When it shows", values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("tank.enabled") },
-                { type = "toggle", key = "tank.stun", label = "Show when the tank is stunned",
-                  desc = "When the tank is stunned, feared, asleep or polymorphed, the arc turns violet and pulses, with STUNNED (or what it is) and the seconds left over it: nobody's holding the mobs.",
-                  disabled = off("tank.enabled") },
-                { type = "toggle", key = "tank.flash", label = "Flash when it drops fast",
-                  desc = "A red flash when the tank loses a quarter of their health within a second and a half.", disabled = off("tank.enabled") },
-                { type = "toggle", key = "tank.heals", label = "Heals on their way",
-                  desc = "Heals being cast on the tank, as plates past their health in Daylight UI's incoming-heal color (Unit Frames > Look > Heals and shields).",
-                  disabled = off("tank.enabled") },
-                { type = "toggle", key = "tank.hots", label = "HoT healing still to come",
-                  desc = "The healing your Renew (and group members' HoTs) still has to do on the tank, past the heals on their way, in the HoT prediction color.",
-                  disabled = off("tank.enabled") },
-                { type = "toggle", key = "tank.text", label = "Show the percent", disabled = off("tank.enabled") },
+                { type = "toggle", key = "tank.heals", label = "Heals coming, on the bar",
+                  desc = "Heals being cast on the tank, then the HoT healing still to come, as plates past their health.",
+                  get = function() return P.Get("tank.heals") ~= false or P.Get("tank.hots") ~= false end,
+                  set = function(v) P.Set("tank.hots", v); return P.Set("tank.heals", v) end,
+                  default = function() return true end, disabled = off("tank.enabled") },
+                { type = "toggle", key = "tank.stun", label = "Show when stunned",
+                  desc = "The arc changes color and says STUNNED (or feared, asleep...) with the seconds left.", disabled = off("tank.enabled") },
+                { type = "toggle", key = "tank.flash", label = "Flash when it drops fast", disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank.name", label = "Show the tank's name", disabled = off("tank.enabled") },
-                { type = "toggle", key = "tank.plateOwn", label = "Own plate size",
-                  desc = "Off: this bar is as thick as the others (Layout > Plate size). On: its own size below.", disabled = off("tank.enabled") },
-                { type = "slider", key = "tank.plateSize", label = "Plate size", min = 8, max = 36, step = 1, unit = "px",
-                  disabled = function(get) return not get("tank.enabled") or not get("tank.plateOwn") end },
-                { type = "slider", key = "tank.length", label = "Length", min = .6, max = 1.4, step = .05, unit = "%",
-                  desc = "How long the piece is. Its plates stay the Plate size.", disabled = off("tank.enabled") },
-                { type = "slider", key = "tank.nudge", label = "Distance from center", min = -80, max = 80, step = 2, unit = "px",
-                  desc = "Closer to your character than the ring, or further out.", disabled = off("tank.enabled") },
             } },
-            { label = "Heal coach", switch = "coach.enabled", items = {
-                { type = "toggle", key = "coach.enabled", label = "Coach my heal ranks",
-                  desc = "After a fight, when a heal rank you cast overhealed a lot and a cheaper rank you know would still have healed what you needed per cast, it says so. The numbers come from the game's own meter; /dui aura coach shows the whole last fight." },
-                { type = "dropdown", key = "coach.show", label = "Where", values = { card = "A card on screen", chat = "In chat" },
-                  order = { "card", "chat" }, disabled = off("coach.enabled") },
-                { type = "dropdown", key = "coach.where", label = "After fights",
-                  values = { instance = "In dungeons and raids", anywhere = "Anywhere" }, order = { "instance", "anywhere" },
-                  disabled = off("coach.enabled") },
-                { type = "slider", key = "coach.minOver", label = "Speak up from", min = 10, max = 60, step = 5, unit = "%",
-                  desc = "How much a rank has to overheal before the coach suggests a cheaper one.", disabled = off("coach.enabled") },
+            { label = "Fine-tune", items = {
+                { type = "dropdown", key = "tune", label = "Piece", values = TUNE_VALUES, order = TUNE_ORDER,
+                  desc = "Which piece the rows below set." },
+                Tune({ type = "slider", label = "Order", min = 1, max = 4, step = 1,
+                  desc = "When pieces share a side they stack outward: 1 is closest." }, "order", 1),
+                Tune({ type = "slider", label = "Length", min = .6, max = 1.4, step = .05, unit = "%" }, "length", 1),
+                Tune({ type = "slider", label = "Distance from center", min = -80, max = 80, step = 2, unit = "px" }, "nudge", 0),
+                Tune({ type = "toggle", label = "Show its number" }, "text", true),
+                Tune({ type = "toggle", label = "Own plate size" }, "plateOwn", false),
+                Tune({ type = "slider", label = "Plate size", min = 8, max = 36, step = 1, unit = "px",
+                  hidden = function() return not P.Get(P.Get("tune") .. ".plateOwn") end }, "plateSize", 18),
             } },
-            { label = "Heal coach window", switch = "coachWidget.enabled", items = {
-                { type = "toggle", key = "coachWidget.enabled", label = "Show the heal coach window",
-                  desc = "Your heals from the game's meter, one row each: name and rank, casts, and a bar of how much went to overheal. The bars fill live in a fight; the percents and the coach's suggestion come once it's over. Move it with /dui unlock." },
-                { type = "dropdown", key = "coachWidget.show", label = "When",
-                  values = { after = "Pops up when a fight ends", collapse = "Pops up, then shrinks to its title", always = "Always on screen" },
-                  order = { "after", "collapse", "always" },
-                  desc = "Pops up when a fight ends: folded, click its title for the details; it goes after 45 seconds (opened, at the next fight). Pops up, then shrinks: the same, but instead of going it shrinks to a slim title with the fight's healing per mana, and stays between fights; click it to see the fight again. Always on screen: the bars fill live in a fight.",
-                  disabled = off("coachWidget.enabled") },
-                { type = "dropdown", key = "coachWidget.scope", label = "Numbers for",
-                  values = { current = "The last fight", overall = "This session" }, order = { "current", "overall" },
-                  disabled = off("coachWidget.enabled") },
+            -- Coach --------------------------------------------------------------------------
+            { label = "Heal coach", tab = "Coach", items = {
+                { type = "dropdown", key = "coachMode", label = "Heal coach", values = COACH_VALUES, order = COACH_ORDER,
+                  desc = "After each fight: healing per mana against your usual, your healing mix, where your mana went, cleanses, and lessons from your own numbers. The window shows it all; a card or a chat line gives the top lesson.",
+                  get = CoachMode, set = SetCoachMode, default = function() return "window" end },
+                { type = "dropdown", key = "coachWidget.show", label = "After fights",
+                  values = { after = "Pops up, then goes", collapse = "Pops up, then shrinks to a bar", always = "Always on screen" },
+                  order = { "after", "collapse", "always" }, hidden = function() return CoachMode() ~= "window" end },
                 { type = "dropdown", key = "coachWidget.where", label = "Where",
                   values = { instance = "In dungeons and raids", anywhere = "Anywhere" }, order = { "instance", "anywhere" },
-                  disabled = off("coachWidget.enabled") },
+                  get = function() return P.Get("coachWidget.where") end,
+                  set = function(v) P.Set("coach.where", v); return P.Set("coachWidget.where", v) end,
+                  default = function() return "instance" end, hidden = function() return CoachMode() == "off" end },
+                { type = "dropdown", key = "coachWidget.scope", label = "Numbers for",
+                  values = { current = "The last fight", overall = "This session" }, order = { "current", "overall" },
+                  hidden = function() return CoachMode() ~= "window" end },
                 { type = "slider", key = "coachWidget.rows", label = "Heals listed", min = 3, max = 10, step = 1,
-                  disabled = off("coachWidget.enabled") },
+                  hidden = function() return CoachMode() ~= "window" end },
+                { type = "slider", key = "coach.minOver", label = "Speak up from", min = 10, max = 60, step = 5, unit = "%",
+                  desc = "How much a rank has to overheal before the coach suggests a cheaper one.",
+                  hidden = function() return CoachMode() == "off" end },
+                { type = "text", label = "/dui aura coach prints the whole last fight." },
             } },
-            { label = "Group", items = {
+            -- Group --------------------------------------------------------------------------
+            { label = "Rez list", tab = "Group", switch = "rez.enabled", items = {
                 { type = "toggle", key = "rez.enabled", label = "Rez list after a wipe",
-                  desc = "Out of a fight, a small list of your group's dead: who's already being brought back (so two healers don't rez the same player), who has released, and who's waiting. Click a name to target them. Move it with /dui unlock." },
-                { type = "dropdown", key = "rez.where", label = "Rez list where",
+                  desc = "Your group's dead: who's being rezzed, who released, who's waiting. Click a name to target them." },
+                { type = "dropdown", key = "rez.where", label = "Where",
                   values = { instance = "In dungeons and raids", anywhere = "Anywhere" }, order = { "instance", "anywhere" },
-                  disabled = function(get) return not get("rez.enabled") end },
+                  disabled = off("rez.enabled") },
+            } },
+            { label = "Callouts", items = {
                 { type = "toggle", key = "callouts.drinking", label = "Say when I drink",
-                  desc = "A line to your party or raid when you sit down to drink. Never solo, never more than once in 20 seconds." },
+                  desc = "A line to your party or raid. Never solo, never more than once in 20 seconds." },
                 { type = "dropdown", key = "callouts.drinkText", label = "What to say",
                   values = { ["Drinking"] = "Drinking", ["Drinking, one moment"] = "Drinking, one moment",
                       ["Drinking, wait for me"] = "Drinking, wait for me" },
                   order = { "Drinking", "Drinking, one moment", "Drinking, wait for me" },
-                  disabled = function(get) return not get("callouts.drinking") end },
+                  hidden = function(get) return not get("callouts.drinking") end },
                 { type = "toggle", key = "callouts.lowMana", label = "Say when my mana runs low",
-                  desc = "Once a fight, to your party or raid, with your mana left. The game hides your mana in a fight, so it goes by the mana forecast's kept amount." },
+                  desc = "Once a fight, with your mana left." },
                 { type = "slider", key = "callouts.lowAt", label = "Low mana at", min = 5, max = 50, step = 5, unit = "%",
-                  disabled = function(get) return not get("callouts.lowMana") end },
+                  hidden = function(get) return not get("callouts.lowMana") end },
                 { type = "dropdown", key = "callouts.lowText", label = "What to say",
                   values = { ["Low mana"] = "Low mana (18%)", ["OOM soon"] = "OOM soon (18%)", ["Need mana"] = "Need mana (18%)" },
                   order = { "Low mana", "OOM soon", "Need mana" },
-                  disabled = function(get) return not get("callouts.lowMana") end },
+                  hidden = function(get) return not get("callouts.lowMana") end },
             } },
             { label = "HoT prediction", items = {
                 { type = "toggle", key = "hotPrediction", label = "Show healing still to come from HoTs",
@@ -386,9 +391,6 @@ DUI:RegisterModule(P.ID, {
                   set = function(value) return P.Set("hotAppearance.pattern", value) end,
                   disabled = hotOff },
                 { type = "text", label = "/aurahot <spell ID> shows how a HoT's healing is worked out from its tooltip." },
-            } },
-            { label = "Help", items = {
-                { type = "text", label = "/dui unlock shows a sample of each piece and moves the whole aura. /dui aura debug prints what the game tells the plugin about your shield, threat and mana, for bug reports." },
             } },
           } },
     } },

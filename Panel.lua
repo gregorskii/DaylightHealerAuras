@@ -1,5 +1,6 @@
 local _, P = ...
 if P.Plugin.off then return end
+local unpack = unpack or table.unpack -- luacheck: ignore 143 (plain Lua in the tests)
 
 -- A curved column (left or right of the character) or arc (below it) of 20 glowing plates.
 -- Adapted from HALO's Aegis display (MIT, see LICENSE-HALO.txt): the plate art, the curve and the
@@ -13,10 +14,9 @@ Panel.__index = Panel
 local LENGTH, WIDTH, BOW = 180, 30, 9
 -- How many plates a piece this long gets: the same spacing on every piece, so a longer piece has
 -- more plates, not wider gaps (an even count, so a number's gap sits centered).
-local MAX_PLATES, SPACING = 48, 9
-local function PlateCount(length)
-    return math.max(8, math.min(MAX_PLATES, 2 * math.floor(length / SPACING / 2 + .5)))
-end
+-- (Style.lua sets the spacing for each Style.)
+local MAX_PLATES = P.MAX_PLATES
+local function PlateCount(length) return P.PlateCount(length) end
 -- The arc: short plates laid end to end along a smile-shaped curve, each sheared to its slope.
 local ARC_LENGTH, ARC_BOW, ARC_THICK = 300, 22, 6
 local BODY_WIDTH, FILL_MARGIN, CLIP_MARGIN = 43, 16, 24
@@ -75,10 +75,14 @@ function Panel:Arrange(side)
     local flip = side == "top" and -1 or 1   -- above the character the arc curves the other way
     local length = arc and (self.arcLength or ARC_LENGTH) or (self.colLength or LENGTH)
     local bow, arcBow = self.colBow or BOW, self.arcBow or ARC_BOW   -- outer rings curve more
+    local style = P.Style()
+    local art, emptyArt, glowArt = self:UseArt(style)
     local COUNT = PlateCount(length)
     self:UsePlates(COUNT)
     local slot = length / COUNT
     self.slot = slot
+    local grow = style.rim and style.rim.grow or 1
+    local gs = style.glowSize or 1
     -- Every piece is rungs crossing its curve, as long as Plate size says (thinner in a bundle).
     local rung = self.colWidth or WIDTH
     if arc then
@@ -110,30 +114,33 @@ function Panel:Arrange(side)
             -- Below: ends higher than the middle, curving under the character like a smile.
             -- Above: the same arc upside down, over the character's head. Each rung stands across
             -- the curve and leans with it.
-            local thick = math.min(slot / 2, 6)
+            local len, thick = P.PlateSize(slot, rung, style)
             local slope = flip * 4 * arcBow * u / length
-            local lean = -slope * rung
+            local lean = -slope * len
             x, y = (i - .5 - COUNT / 2) * slot, flip * arcBow * (u * u - .5)
-            plate:SetSize(thick, rung)
-            place = function(tex, grow, glow)
-                if glow then placeRung(tex, rung, thick, 128/96, 64/12, lean)
-                else placeRung(tex, rung + grow, thick + grow, 128/124, 32/10, lean) end
+            plate:SetSize(thick, len)
+            place = function(tex, g, glow, a)
+                a = a or art
+                if glow then placeRung(tex, len * gs, thick * gs, glowArt.w, glowArt.h, lean)
+                else placeRung(tex, len + g, thick + g, a.w, a.h, lean) end
             end
         else
-            local w, h = rung * (.85 + .15 * curve), slot / 2
+            local len, h = P.PlateSize(slot, rung, style)
+            local w = style.dot and len or len * (.85 + .15 * curve)
             local tilt = dir * 4 * bow * u / length * w
             x, y = dir * bow * (curve - .5), (i - .5 - COUNT / 2) * slot
             plate:SetSize(w, h)
-            place = function(tex, grow, glow)
-                if glow then placeTexture(tex, w, h, 128/96, 64/12, tilt)
-                else placeTexture(tex, w + grow, h + grow, 128/124, 32/10, tilt) end
+            place = function(tex, g, glow, a)
+                a = a or art
+                if glow then placeTexture(tex, w * gs, h * gs, glowArt.w, glowArt.h, tilt)
+                else placeTexture(tex, w + g, h + g, a.w, a.h, tilt) end
             end
         end
         plate:SetPoint("CENTER", self.body, "CENTER", x, y)
         local track = self.tracks[i]
         track:ClearAllPoints()
         track:SetPoint("CENTER", self.body, "CENTER", x, y)
-        place(track, 0)
+        place(track, 0, nil, emptyArt)
         if self.predict then
             for _, part in ipairs(self.predict) do
                 local t = part.tex[i]
@@ -143,9 +150,10 @@ function Panel:Arrange(side)
             end
         end
         place(plate.core, 0)
-        place(plate.rim, 1)
+        place(plate.rim, grow)
         place(plate.glow, 0, true)
     end
+    self:ApplyFade()
     -- The label at the piece's top or bottom end (Labels in the options), or hidden.
     self.label:ClearAllPoints()
     local atTop = self.labels == "top"
@@ -164,6 +172,7 @@ function Panel:Arrange(side)
         self.clipped = nil
         self:Clip(level)
     end
+    self:Relight()
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -195,7 +204,7 @@ function Panel:EnablePredict()
         for _, part in ipairs(self.predict) do part.clip:SetFrameLevel(level) end
     end
     local side = self.side
-    self.side = nil
+    self.side, self.artStyle = nil, nil
     self:Arrange(side or "top")
 end
 
@@ -236,7 +245,7 @@ function Panel:Predict(incoming, hot, maximum, incomingColor, hotColor)
                 t:Hide()
             else
                 t:SetVertexColor(color[1], color[2], color[3])
-                t:SetAlpha(color[4] or .75)
+                t:SetAlpha((color[4] or .75) * P.EndFade(i, #self.plates))
                 t:SetShown(not (self.gap and self.gap > 0 and self.tracks[i] and not self.tracks[i]:IsShown()))
             end
         end
@@ -260,7 +269,10 @@ end
 -- Its shape on the ring (Layout.lua works it out): length along the curve, how far it bows, where
 -- the label goes ("bottom", "top", "off") and how long its rungs are.
 function Panel:Geometry(length, bow, labels, rung)
-    if self.colLength == length and self.colBow == bow and self.labels == labels and self.colWidth == rung then return end
+    local key = P.StyleKey()
+    if self.colLength == length and self.colBow == bow and self.labels == labels and self.colWidth == rung
+        and self.styleKey == key then return end
+    self.styleKey = key
     self.colLength, self.arcLength, self.colBow, self.arcBow = length, length, bow, bow
     self.labels, self.colWidth = labels, rung
     local side = self.side
@@ -293,10 +305,11 @@ end
 function Panel:Paint(palette)
     if type(palette) == "string" then palette = Panels.COLORS[palette] end
     palette = palette or Panels.COLORS.white
+    self.lastPalette = palette
     if self.palette == palette then return end
     self.palette = palette
     for _, plate in ipairs(self.plates) do
-        plate.core:SetVertexColor(unpack(palette[1]))
+        plate.core:SetVertexColor(unpack(P.PaleCore(palette[1])))
         plate.rim:SetVertexColor(unpack(palette[2]))
         plate.glow:SetVertexColor(unpack(palette[3]))
     end
@@ -334,8 +347,9 @@ end
 
 -- How faint the empty plates are (0 hides them).
 function Panel:TrackAlpha(alpha)
-    for _, t in ipairs(self.tracks) do t:SetAlpha(alpha) end
+    self.trackA = alpha
     self.trackShown = alpha > 0
+    self:ApplyFade(self.lit)
 end
 
 -- Color by a value the game hides: each part's color curve turns it into a color without Lua
@@ -356,6 +370,12 @@ function Panel:PaintValue(curves, value)
     return true
 end
 
+-- The glow at strength a, times the Style's glow and the plate's fade.
+local function setGlow(plate, a)
+    plate.gbase = a
+    plate.glow:SetAlpha(math.min(1, a * (plate.gk or 1) * (plate.f or 1)))
+end
+
 local function setPlate(plate, state)
     if state == plate.state then return end
     plate.state = state
@@ -365,7 +385,7 @@ local function setPlate(plate, state)
     if state == "off" then
         plate:Hide()
     elseif state == "losing" then
-        plate.glow:SetAlpha(.58)
+        setGlow(plate, .58)
         plate:Show()
         plate.lose:Play()
     else
@@ -374,6 +394,47 @@ local function setPlate(plate, state)
     end
 end
 
+
+-- The Style's textures on every plate, empty plate and heal layer (once per change of Style).
+function Panel:UseArt(style)
+    local art, emptyArt, glowArt = P.StyleArt(style)
+    if self.artStyle ~= style then
+        self.artStyle = style
+        local rimAlpha = style.rim and style.rim.alpha or .55
+        for _, plate in ipairs(self.allPlates) do
+            plate.core:SetTexture(P.MEDIA .. art.file)
+            plate.rim:SetTexture(P.MEDIA .. art.file)
+            plate.glow:SetTexture(P.MEDIA .. glowArt.file)
+            plate.rimA, plate.gk = rimAlpha, style.glow
+        end
+        for _, t in ipairs(self.allTracks) do t:SetTexture(P.MEDIA .. emptyArt.file) end
+        if self.predict then
+            for _, part in ipairs(self.predict) do
+                for _, t in ipairs(part.tex) do t:SetTexture(P.MEDIA .. art.file) end
+            end
+        end
+        self.palette = nil
+        if self.lastPalette then self:Paint(self.lastPalette) end
+    end
+    return art, emptyArt, glowArt
+end
+
+-- Fade (Layout): soft ends on every plate and empty plate; the tail on lit plates when the amount
+-- is plain (lit: how many are lit, or nil).
+function Panel:ApplyFade(lit)
+    self.lit = lit
+    local n = #self.plates
+    for i, plate in ipairs(self.plates) do
+        local e = P.EndFade(i, n)
+        local f = e * ((lit and i <= lit) and P.TailFade(i, lit) or 1)
+        plate.f = f
+        plate.core:SetAlpha(f)
+        plate.rim:SetAlpha((plate.rimA or .55) * f)
+        setGlow(plate, plate.gbase or .165)
+        local t = self.tracks[i]
+        if t then t:SetAlpha((self.trackA or .15) * e) end
+    end
+end
 
 -- Use the first n of the panel's plates (and their empty plates); the rest go out of sight.
 function Panel:UsePlates(n)
@@ -407,6 +468,8 @@ local function makePlate(parent)
     plate.core = layer(plate, "ARTWORK", "plate.png")
     plate.rim:SetAlpha(.55)
     plate.glow:SetAlpha(.165)
+    -- Style and Fade (Style.lua): the rim's strength, the glow's, the fade, the glow before them.
+    plate.rimA, plate.gk, plate.f, plate.gbase = .55, 1, 1, .165
     plate.appear = plate:CreateAnimationGroup()
     plate.reveal = plate.appear:CreateAnimation("Alpha")
     plate.reveal:SetDuration(.12)
@@ -540,18 +603,20 @@ function Panel:SubText(text, r, g, b)
 end
 
 -- A plain amount: whole plates, lit or lost one by one (fading upward, as in HALO).
-function Panel:Public(amount, maximum)
+-- instant: no animation (a relight after a new layout).
+function Panel:Public(amount, maximum, instant)
     if self.mode ~= "public" then self:Clear(); self.mode = "public" end
+    self.lastAmount, self.lastMax = amount, maximum
     self.trackFrame:SetShown(self.trackShown ~= false)
     local count = 0
     if amount > 0 and maximum > 0 then
         local n = #self.plates
         count = math.max(1, math.min(n, math.ceil(n * amount / maximum - 1e-9)))
     end
-    local motion = DaylightUI.Motion.On()
+    local motion = not instant and DaylightUI.Motion.On()
     local glow = count <= #self.plates / 2 and .124 or .165
     for i, plate in ipairs(self.plates) do
-        if plate.state ~= "losing" then plate.glow:SetAlpha(glow) end
+        if plate.state ~= "losing" then setGlow(plate, glow) end
         if i > self.count and i <= count then
             plate.reveal:SetStartDelay((i - self.count - 1) * .3 / #self.plates)
             setPlate(plate, motion and i > 1 and "appearing" or "on")
@@ -560,6 +625,7 @@ function Panel:Public(amount, maximum)
         end
     end
     self.count = count
+    self:ApplyFade(count)
     self:Text(count > 0 and self.format and self.format(amount, maximum) or nil)
 end
 
@@ -574,17 +640,34 @@ function Panel:Native(amount, maximum, text)
     self.trackFrame:SetShown(self.trackShown ~= false)
     for _, plate in ipairs(self.plates) do
         setPlate(plate, "on")
-        plate.glow:SetAlpha(.165)
+        setGlow(plate, .165)
     end
     self.count = #self.plates
+    if self.lit then self:ApplyFade(nil) end
     self:Text(text)
     return true
+end
+
+-- After a new layout (Style, size, length): light the new set of plates for what's showing now, so
+-- a change shows at once instead of at the next change of the amount.
+function Panel:Relight()
+    if self.mode == "public" and self.lastAmount then
+        for _, plate in ipairs(self.allPlates) do setPlate(plate, "off") end
+        self.count = 0
+        self:Public(self.lastAmount, self.lastMax, true)
+    elseif self.mode == "native" then
+        for i, plate in ipairs(self.allPlates) do
+            setPlate(plate, i <= #self.plates and "on" or "off")
+            if i <= #self.plates then setGlow(plate, .165) end
+        end
+        self.count = #self.plates
+    end
 end
 
 -- Glow strength on top of the usual: a pulse for danger, or brighter while mana regenerates.
 function Panel:Glow(alpha)
     for _, plate in ipairs(self.plates) do
-        if plate.state == "on" or plate.state == "appearing" then plate.glow:SetAlpha(alpha) end
+        if plate.state == "on" or plate.state == "appearing" then setGlow(plate, alpha) end
     end
 end
 

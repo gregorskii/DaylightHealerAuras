@@ -11,7 +11,7 @@ if P.Plugin.off then return end
 -- curves), but can't be compared, so it then watches the first enemy of that list.
 
 P.defaults.threat = { enabled = true, side = "left", scale = 1, show = "inherit", hideTank = true,
-    palette = "daylight", warnAt = 80, pulse = true, text = true, order = 2, plateSize = 18 }
+    warnAt = 80, pulse = true, text = true, order = 2, plateSize = 18 }
 
 local Number, Read = P.Number, P.Read
 local holder, panel, active
@@ -75,24 +75,11 @@ end
 local RED_AT = 100
 local function WarnAt() return math.min(99, math.max(1, P.Get("threat.warnAt") or 80)) end
 
--- safe / warn / danger, in the chosen colors.
-local PALETTES = {
-    classic = { safe = "green", warn = "orange", danger = "red" },
-    colorblind = { safe = { .30, .60, 1 }, warn = { 1, .80, .10 }, danger = { .95, .25, .85 } },
-}
+-- safe / warn / danger, in the color theme's good, warning and bad (Look > Colors).
+local ROLE = { safe = "good", warn = "warn", danger = "bad" }
 local function Palette(level)
-    if level == "unknown" then return P.Panel.COLORS.grey end
-    local choice = P.Get("threat.palette") or "daylight"
-    if choice == "daylight" then
-        local ok, ink = pcall(P.API.Colors)
-        local key = level == "safe" and "GOOD" or level == "warn" and "WARN" or "BAD"
-        local c = ok and type(ink) == "table" and ink[key]
-        if c then return P.Panel.FromColor(c[1], c[2], c[3]) end
-        choice = "classic"
-    end
-    local pick = (PALETTES[choice] or PALETTES.classic)[level]
-    if type(pick) == "string" then return P.Panel.COLORS[pick] end
-    return P.Panel.FromColor(pick[1], pick[2], pick[3])
+    if level == "unknown" or not ROLE[level] then return P.Panel.COLORS.grey end
+    return P.ThemeColor(ROLE[level])
 end
 
 local function Level(status, scaled)
@@ -108,10 +95,11 @@ local function Level(status, scaled)
 end
 
 -- The same colors as curves over the percent, for when the game hides it (nil if it can't).
-local curves
+local curves, curvesFor
 local function Curves()
-    if curves ~= nil then return curves or nil end
-    curves = false
+    local key = P.ThemeKey() .. ":" .. WarnAt()
+    if curves ~= nil and curvesFor == key then return curves or nil end
+    curves, curvesFor = false, key
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return end
     local warn = WarnAt()
     local stops = { { 0, "safe" }, { warn - .01, "safe" }, { warn, "warn" },

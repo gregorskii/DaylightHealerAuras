@@ -10,7 +10,7 @@ if P.Plugin.off then return end
 local ui = DaylightUI
 local api = P.API.For(P.ID)
 -- Only priests (Power Word: Shield) and warlocks (Voidwalker Sacrifice) get a shield to show.
-P.defaults.shield = { enabled = P.CLASS == nil or P.CLASS == "PRIEST" or P.CLASS == "WARLOCK", side = "right", scale = 1, colors = "white-yellow", ownOnly = true, text = true, order = 1, plateSize = 18 }
+P.defaults.shield = { enabled = P.CLASS == nil or P.CLASS == "PRIEST" or P.CLASS == "WARLOCK", side = "right", scale = 1, colors = "theme", ownOnly = true, text = true, order = 1, plateSize = 18 }
 
 local views = {}
 local active, side, eventFrame, playerCastFrame
@@ -764,8 +764,9 @@ function P.Shield.Fit(holder, panel, ctx)
     local _, _, bundled, length, bow = P.Place(holder, "shield", ctx)
     -- The same rungs, length and curve on the ring as any piece (HALO's column, sized to fit).
     local width = P.Rung(P.PositionOf("shield"), bundled, "shield")
-    if panel.width ~= width or panel.bow ~= bow or panel.height ~= length then
-        panel.width, panel.bow, panel.height, panel.side = width, bow, length, nil
+    local key = P.StyleKey()
+    if panel.width ~= width or panel.bow ~= bow or panel.height ~= length or panel.styleKey ~= key then
+        panel.width, panel.bow, panel.height, panel.side, panel.styleKey = width, bow, length, nil, key
     end
     panel.short = bundled   -- 1.2k in a bundle's legend
     panel:Style(side, P.Get("shield.colors"))

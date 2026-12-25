@@ -1,5 +1,6 @@
 local _, P = ...
 if P.Plugin.off then return end
+local unpack = unpack or table.unpack -- luacheck: ignore 143 (plain Lua in the tests)
 
 -- The shield's curved column, exactly as HALO's Aegis draws it (MIT, see LICENSE-HALO.txt), which
 -- itself adapted the plate art and geometry from earlier MIT-licensed work. Kept apart from
@@ -13,10 +14,9 @@ Panel.__index = Panel
 local HEIGHT, WIDTH, BOW = 180, 30, 9
 -- How many plates a piece this long gets: the same spacing on every piece, so a longer piece has
 -- more plates, not wider gaps (an even count, so a number's gap sits centered).
-local MAX_PLATES, SPACING = 48, 9
-local function PlateCount(length)
-    return math.max(8, math.min(MAX_PLATES, 2 * math.floor(length / SPACING / 2 + .5)))
-end
+-- (Style.lua sets the spacing for each Style.)
+local MAX_PLATES = P.MAX_PLATES
+local function PlateCount(length) return P.PlateCount(length) end
 local HALF_SLOT = HEIGHT / 20 / 2
 local BODY_WIDTH, FILL_MARGIN, CLIP_MARGIN = 43, 16, 24
 local COLORS = {
@@ -25,6 +25,7 @@ local COLORS = {
     orange = { { 1, .843, .685 }, { 1, .505, .010 }, { 1, .640, .280 } },
 }
 local PAIRS = {
+    theme = { "themeShield", "themeWeak" },   -- Healer Auras: the color theme's (Look > Colors)
     ["white-yellow"] = { "white", "yellow" }, ["white-orange"] = { "white", "orange" },
     ["yellow-orange"] = { "yellow", "orange" }, ["accent-orange"] = { "accent", "orange" },
 }
@@ -46,7 +47,8 @@ function Panel:Style(side, colors)
     -- Added in Healer Auras: Daylight UI's accent color as a choice.
     local ok, r, g, b = pcall(P.API.Accent)
     if ok and type(r) == "number" then COLORS.accent = P.Panel.FromColor(r, g, b) else COLORS.accent = COLORS.white end
-    self.colors = PAIRS[colors] or PAIRS["white-yellow"]
+    COLORS.themeShield, COLORS.themeWeak = P.ThemeColor("shield"), P.ThemeColor("weak")
+    self.colors = PAIRS[colors] or PAIRS.theme
     self.palette = nil
     if self.side == side then return end
     self.side = side
@@ -54,6 +56,10 @@ function Panel:Style(side, colors)
     local bow = self.bow or BOW   -- Healer Auras: rounder with Roundness
     -- Healer Auras: the column's length (Length, and the outer rings) and its fill bands.
     local height = self.height or HEIGHT
+    local style = P.Style()
+    local art, emptyArt, glowArt = self:UseArt(style)
+    local grow = style.rim and style.rim.grow or 1
+    local gs = style.glowSize or 1
     local COUNT = PlateCount(height)
     self:UsePlates(COUNT)
     local slot = height / COUNT
@@ -65,7 +71,9 @@ function Panel:Style(side, colors)
     for i, plate in ipairs(self.plates) do
         local u = 2 * (i - .5) / COUNT - 1
         local curve = 1 - u * u
-        local w, h = (self.width or WIDTH) * (.85 + .15 * curve), slot / 2  -- Healer Auras: a thin lane in a bundle
+        -- Healer Auras: a thin lane in a bundle, and the plate's shape from Style.
+        local len, h = P.PlateSize(slot, self.width or WIDTH, style)
+        local w = style.dot and len or len * (.85 + .15 * curve)
         local tilt = dir * 4 * bow * u / height * w
         plate:SetSize(w, h)
         plate:ClearAllPoints()
@@ -74,21 +82,24 @@ function Panel:Style(side, colors)
         local track = self.tracks[i]
         track:ClearAllPoints()
         track:SetPoint("CENTER", self.body, "CENTER", dir * bow * (curve - .5), (i - .5 - COUNT / 2) * slot)
-        placeTexture(track, w, h, 128/124, 32/10, tilt)
-        placeTexture(plate.core, w, h, 128/124, 32/10, tilt)
-        placeTexture(plate.rim, w + 1, h + 1, 128/124, 32/10, tilt)
-        placeTexture(plate.glow, w, h, 128/96, 64/12, tilt)
+        placeTexture(track, w, h, emptyArt.w, emptyArt.h, tilt)
+        placeTexture(plate.core, w, h, art.w, art.h, tilt)
+        placeTexture(plate.rim, w + grow, h + grow, art.w, art.h, tilt)
+        placeTexture(plate.glow, w * gs, h * gs, glowArt.w, glowArt.h, tilt)
     end
+    self:ApplyFade()
     self.label:ClearAllPoints()
     self.label:SetPoint("TOP", self.body, "BOTTOM", -dir * bow / 2, 0)
+    self:Relight()
 end
 
 function Panel:Tint(weakened)
+    self.weakened = weakened
     local palette = COLORS[self.colors[weakened and 2 or 1]]
     if self.palette == palette then return end
     self.palette = palette
     for _, plate in ipairs(self.plates) do
-        plate.core:SetVertexColor(unpack(palette[1]))
+        plate.core:SetVertexColor(unpack(P.PaleCore(palette[1])))
         plate.rim:SetVertexColor(unpack(palette[2]))
         plate.glow:SetVertexColor(unpack(palette[3]))
     end
@@ -122,8 +133,50 @@ end
 
 -- Healer Auras: how faint the empty plates are (0 hides them).
 function Panel:TrackAlpha(alpha)
-    for _, t in ipairs(self.tracks) do t:SetAlpha(alpha) end
+    self.trackA = alpha
     self.trackShown = alpha > 0
+    self:ApplyFade(self.lit)
+end
+
+-- Healer Auras: the glow at strength a, times the Style's glow and the plate's fade.
+local function setGlow(plate, a)
+    plate.gbase = a
+    plate.glow:SetAlpha(math.min(1, a * (plate.gk or 1) * (plate.f or 1)))
+end
+
+-- Healer Auras: the Style's textures (Style.lua), once per change of Style.
+function Panel:UseArt(style)
+    local art, emptyArt, glowArt = P.StyleArt(style)
+    if self.artStyle ~= style then
+        self.artStyle = style
+        local rimAlpha = style.rim and style.rim.alpha or .55
+        for _, plate in ipairs(self.allPlates) do
+            plate.core:SetTexture(P.MEDIA .. art.file)
+            plate.rim:SetTexture(P.MEDIA .. art.file)
+            plate.glow:SetTexture(P.MEDIA .. glowArt.file)
+            plate.rimA, plate.gk = rimAlpha, style.glow
+        end
+        for _, t in ipairs(self.allTracks) do t:SetTexture(P.MEDIA .. emptyArt.file) end
+        self.palette = nil
+        if self.colors and self.tracks then self:Tint(self.weakened) end
+    end
+    return art, emptyArt, glowArt
+end
+
+-- Healer Auras: Fade (Layout), soft ends on every plate, the tail on lit plates of a plain amount.
+function Panel:ApplyFade(lit)
+    self.lit = lit
+    local n = #self.plates
+    for i, plate in ipairs(self.plates) do
+        local e = P.EndFade(i, n)
+        local f = e * ((lit and i <= lit) and P.TailFade(i, lit) or 1)
+        plate.f = f
+        plate.core:SetAlpha(f)
+        plate.rim:SetAlpha((plate.rimA or .55) * f)
+        setGlow(plate, plate.gbase or .165)
+        local t = self.tracks[i]
+        if t then t:SetAlpha((self.trackA or .15) * e) end
+    end
 end
 
 local function setPlate(plate, state)
@@ -135,7 +188,7 @@ local function setPlate(plate, state)
     if state == "off" then
         plate:Hide()
     elseif state == "losing" then
-        plate.glow:SetAlpha(.58)
+        setGlow(plate, .58)
         plate:Show()
         plate.lose:Play()
     else
@@ -178,6 +231,8 @@ local function makePlate(parent)
     plate.core = layer(plate, "ARTWORK", "plate.png")
     plate.rim:SetAlpha(.55)
     plate.glow:SetAlpha(.165)
+    -- Style and Fade (Style.lua): the rim's strength, the glow's, the fade, the glow before them.
+    plate.rimA, plate.gk, plate.f, plate.gbase = .55, 1, 1, .165
     plate.appear = plate:CreateAnimationGroup()
     plate.reveal = plate.appear:CreateAnimation("Alpha")
     plate.reveal:SetDuration(.12)
@@ -324,8 +379,10 @@ function Panel:Unknown(amount)
     showAmount(self, amount)
 end
 
-function Panel:Public(amount, maximum, weakened, estimated)
+-- instant (Healer Auras): no animation, for a relight after a new layout.
+function Panel:Public(amount, maximum, weakened, estimated, instant)
     if self.mode ~= "public" then self:Clear(); self.mode = "public" end
+    self.last = { amount, maximum, weakened, estimated }
     self.trackFrame:SetShown(self.trackShown ~= false)
     self:Tint(weakened)
     self.body:SetAlpha(estimated and .35 or 1)
@@ -334,10 +391,10 @@ function Panel:Public(amount, maximum, weakened, estimated)
         local n = #self.plates
         count = math.max(1, math.min(n, math.ceil(n * amount / maximum - 1e-9)))
     end
-    local motion = DaylightUI.Motion.On()
+    local motion = not instant and DaylightUI.Motion.On()
     local glow = count <= #self.plates / 2 and .124 or .165
     for i, plate in ipairs(self.plates) do
-        if plate.state ~= "losing" then plate.glow:SetAlpha(glow) end
+        if plate.state ~= "losing" then setGlow(plate, glow) end
         if i > self.count and i <= count then
             plate.reveal:SetStartDelay((i - self.count - 1) * .3 / #self.plates)
             setPlate(plate, motion and i > 1 and "appearing" or "on")
@@ -346,7 +403,24 @@ function Panel:Public(amount, maximum, weakened, estimated)
         end
     end
     self.count = count
+    self:ApplyFade(count)
     showAmount(self, count > 0 and amount or nil)
+end
+
+-- Healer Auras: after a new layout (Style, size, length), light the new set of plates for what's
+-- showing now, so a change shows at once instead of at the shield's next change.
+function Panel:Relight()
+    if self.mode == "public" and self.last then
+        for _, plate in ipairs(self.allPlates) do setPlate(plate, "off") end
+        self.count = 0
+        local l = self.last
+        self:Public(l[1], l[2], l[3], l[4], true)
+    elseif self.mode == "native" then
+        for i, plate in ipairs(self.allPlates) do
+            if i <= #self.plates then setPlate(plate, "on"); setGlow(plate, .165) else setPlate(plate, "off") end
+        end
+        self.count = #self.plates
+    end
 end
 
 -- Let the native status bar compute the protected fraction and clip the artwork.
@@ -374,9 +448,10 @@ function Panel:Native(amount, maximum, weakened, changed, observedMaximum, initi
     self.body:SetAlpha(exact and 1 or .35)
     for _, plate in ipairs(self.plates) do
         setPlate(plate, "on")
-        plate.glow:SetAlpha(.165)
+        setGlow(plate, .165)
     end
     self.count = #self.plates
+    if self.lit then self:ApplyFade(nil) end
     -- With opaque amounts an update can be either a gain or a hit. Flash the
     -- remaining artwork briefly without guessing which plate was struck.
     if alreadyShown and changed and DaylightUI.Motion.On() then
@@ -384,7 +459,7 @@ function Panel:Native(amount, maximum, weakened, changed, observedMaximum, initi
         self.body:SetScript("OnUpdate", function(body, dt)
             elapsed = elapsed + dt
             local glow = .165 + .45 * math.max(0, 1 - elapsed / .3)
-            for _, plate in ipairs(self.plates) do plate.glow:SetAlpha(glow) end
+            for _, plate in ipairs(self.plates) do setGlow(plate, glow) end
             if elapsed >= .3 then body:SetScript("OnUpdate", nil) end
         end)
     end

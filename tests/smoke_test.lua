@@ -22,7 +22,7 @@ local welcome
 for _, line in ipairs(Env.printed or {}) do if line:find("/dui aura to set it up") then welcome = true end end
 check("the first time: a line on where the settings are", welcome and Env.settings.welcomed == true)
 check("first-time defaults: dungeons and raids, dimmed between pulls",
-    Env.module.defaults.layout.show == "instance" and Env.module.defaults.layout.idleAlpha == .5)
+    Env.module.defaults.layout.show == "instance" and Env.module.defaults.fade.mode == "ooc" and Env.module.defaults.fade.alpha == .5)
 check("a priest gets the shield and HoT prediction", Env.module.defaults.shield.enabled == true and Env.module.defaults.hotPrediction == true)
 check("one mover for the whole aura", Env.movers.aura and not Env.movers.shield and not Env.movers.mana)
 
@@ -311,14 +311,20 @@ Env.unlocked, Env.instance = false, nil
 Env.settings.layout, Env.settings.shield = nil, nil
 P.ApplyAlpha()
 
--- Opacity and fading out of a fight.
-Env.settings.layout = { alpha = .8, idleAlpha = .5 }
+-- Opacity & fade (without Daylight UI's fade engine, as with an older Daylight UI): faded out of a
+-- fight, the set opacity in one, never past it.
+Env.settings.fade = { opacity = .8, alpha = .4, mode = "ooc" }
 Env.combat = false
 P.ApplyAlpha()
-check("out of a fight: faded to half", math.abs(P.Center._alpha - .4) < 1e-9, P.Center._alpha)
+check("out of a fight: faded", math.abs(P.Center._alpha - .4) < 1e-9, P.Center._alpha)
 Env.combat = true
 P.ApplyAlpha()
 check("in a fight: the set opacity", P.Center._alpha == .8, P.Center._alpha)
+Env.settings.fade = { opacity = .8, alpha = .4, mode = "never" }
+Env.combat = false
+P.ApplyAlpha()
+check("Visible Always: never faded", P.Center._alpha == .8, P.Center._alpha)
+Env.settings.fade = nil
 Env.settings.layout = nil
 P.ApplyAlpha()
 
@@ -394,11 +400,12 @@ Env.tick(.25)
 check("/dui unlock shows a sample", plates(T) > 0, plates(T))
 Env.unlocked = false
 
--- Threat colors: Daylight UI's own, colorblind, and where the warning starts.
+-- Threat colors from the color theme (Look > Colors): Daylight UI's own, colorblind, and where the
+-- warning starts.
 Env.combat = true
 Env.threat.target = { false, 0, 50 }
 DaylightUI.API.Colors = function() return { GOOD = { 0, .5, 0 }, WARN = { .5, .5, 0 }, BAD = { .5, 0, 0 } } end
-Env.settings.threat = { palette = "daylight" }
+Env.settings.layout = { colors = "daylight" }
 P.Threat.Refresh()
 Env.tick(.25)
 check("Daylight UI's colors: its GOOD on the rim", (function()
@@ -409,16 +416,17 @@ check("Daylight UI's colors: its GOOD on the rim", (function()
         end
     end
 end)())
-Env.settings.threat = { palette = "colorblind" }
+Env.settings.layout = { colors = "colorblind" }
 P.Threat.Refresh(); Env.tick(.25)
 check("colorblind: safe is blue", colorOf(T) and colorOf(T):match("^0%.61"), colorOf(T))
-Env.settings.threat = { palette = "classic", warnAt = 50 }
+Env.settings.layout = { colors = "classic" }
+Env.settings.threat = { warnAt = 50 }
 P.Threat.Refresh(); Env.tick(.25)
 check("Warn from 50%: 50% already warns (orange)", colorOf(T) == ORANGE, colorOf(T))
-Env.settings.threat = { palette = "classic", text = false }
+Env.settings.threat = { text = false }
 P.Threat.Refresh(); Env.tick(.25)
 DaylightUI.API.Colors = nil
-Env.settings.threat = nil
+Env.settings.threat, Env.settings.layout = nil, nil
 P.Threat.Refresh()
 Env.combat = false
 Env.tick(.25)
@@ -1155,6 +1163,88 @@ Env.handlers.UnlockChanged()
 check("the card's sample stays away while the coach window is on", not _G.DaylightHealerAuraCoach or _G.DaylightHealerAuraCoach._shown ~= true)
 Env.unlocked = false
 Env.handlers.UnlockChanged()
+
+-- Style and Fade (Layout): every style lays out, with its own plate spacing; fades by plate.
+do
+    local counts, errs = {}, {}
+    local before = #(Env.printed or {})
+    for _, id in ipairs(P.STYLE_ORDER) do
+        Env.settings.layout = { style = id, fade = "both" }
+        Env.module.OnSettingChanged(nil, "layout.style")
+        counts[id] = #P.Threat._panel.plates
+    end
+    for i = before + 1, #(Env.printed or {}) do
+        if Env.printed[i]:find("couldn't") then errs[#errs + 1] = Env.printed[i] end
+    end
+    check("every Style lays out without an error", #errs == 0, errs[1])
+    check("a finer Style has more plates, a chunkier one fewer",
+        counts.hairline > counts.plates and counts.plates > counts.blocks and counts.ribbon > counts.plates,
+        ("%d %d %d %d"):format(counts.hairline, counts.ribbon, counts.plates, counts.blocks))
+    check("no Style goes past the plates made", counts.hairline <= P.MAX_PLATES)
+    Env.settings.layout = { style = "hairline" }
+    check("the number's gap keeps its room on a fine Style", P.GapPlates() * 4 >= 36)
+    Env.settings.layout = { fade = "ends" }
+    Env.module.OnSettingChanged(nil, "layout.fade")
+    local tp = P.Threat._panel
+    local n = #tp.plates
+    check("soft ends: the tips fade, the middle doesn't", tp.plates[1].f < 1 and tp.plates[n / 2].f == 1,
+        tostring(tp.plates[1].f))
+    Env.settings.layout = { fade = "tail" }
+    Env.module.OnSettingChanged(nil, "layout.fade")
+    tp:Public(50, 100)
+    check("tail: a plain fill brightens toward its end", tp.plates[1].f < tp.plates[tp.count].f and tp.plates[tp.count].f == 1)
+    tp:Clear()
+    Env.settings.layout = nil
+    Env.module.OnSettingChanged(nil, "layout.style")
+end
+
+-- The settings page: four tabs, no row twice, Fine-tune and the coach's one choice save where
+-- they always did; the color themes give each level its own color.
+do
+    local page = Env.module.options.pages[1]
+    local tabs, rows, keys, dup = {}, 0, {}, nil
+    for _, g in ipairs(page.groups) do
+        if g.tab then tabs[#tabs + 1] = g.tab end
+        for _, item in ipairs(g.items) do
+            rows = rows + 1
+            if item.key and not item.get then
+                if keys[item.key] then dup = item.key end
+                keys[item.key] = true
+            end
+        end
+    end
+    check("four tabs: Ring, Pieces, Coach, Group", table.concat(tabs, ",") == "Ring,Pieces,Coach,Group", table.concat(tabs, ","))
+    check("fewer rows than the 95 it had", rows < 95, rows)
+    check("no setting on two rows", dup == nil, dup)
+    local function row(label)
+        for _, g in ipairs(page.groups) do
+            for _, item in ipairs(g.items) do if item.label == label then return item end end
+        end
+    end
+    Env.settings.tune = "mana"
+    row("Length").set(1.2)
+    check("Fine-tune sets the picked piece", Env.settings.mana and Env.settings.mana.length == 1.2)
+    Env.settings.tune = "threat"
+    check("Fine-tune reads the picked piece", row("Length").get() == 1)
+    Env.settings.mana.length, Env.settings.tune = nil, nil
+    local coach = row("Heal coach")
+    coach.set("chat")
+    check("coach: a line in chat", Env.settings.coach.enabled == true and Env.settings.coach.show == "chat"
+        and Env.settings.coachWidget.enabled == false and coach.get() == "chat")
+    coach.set("window")
+    check("coach: the window", coach.get() == "window")
+    Env.settings.coach, Env.settings.coachWidget = nil, nil
+    local seen, distinct = {}, 0
+    for _, id in ipairs(P.THEME_ORDER) do
+        Env.settings.layout = { colors = id }
+        local good, bad = P.ThemeColor("good")[2], P.ThemeColor("bad")[2]
+        local k = ("%.2f %.2f %.2f"):format(good[1], good[2], good[3])
+        if not seen[k] then seen[k] = true; distinct = distinct + 1 end
+        if good[1] == bad[1] and good[2] == bad[2] and good[3] == bad[3] then distinct = -99 end
+    end
+    check("each theme has its own colors, high and low apart", distinct >= 5, distinct)
+    Env.settings.layout = nil
+end
 
 realPrint(("%d passed, %d failed\n"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

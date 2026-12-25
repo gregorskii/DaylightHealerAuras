@@ -10,7 +10,7 @@ local PIECES = {
     { name = "shield", module = "Shield", label = "Shield",
       keys = { "shield.enabled", "shield.side", "shield.order", "shield.colors", "shield.text", "shield.plateOwn", "shield.plateSize", "shield.length", "shield.nudge", "shield.show" } },
     { name = "threat", module = "Threat", label = "Threat",
-      keys = { "threat.enabled", "threat.side", "threat.order", "threat.palette", "threat.warnAt", "threat.text", "threat.plateOwn", "threat.plateSize", "threat.length", "threat.nudge", "threat.show" } },
+      keys = { "threat.enabled", "threat.side", "threat.order", "threat.warnAt", "threat.text", "threat.plateOwn", "threat.plateSize", "threat.length", "threat.nudge", "threat.show" } },
     { name = "mana", module = "Mana", label = "Mana",
       keys = { "mana.enabled", "mana.position", "mana.order", "mana.color", "mana.text", "mana.plateOwn", "mana.plateSize", "mana.length", "mana.nudge", "mana.show" } },
     { name = "tank", module = "Tank", label = "Tank",

@@ -33,11 +33,17 @@ local function Level(pct)
     return "green"
 end
 
+-- The level's palette in the color theme (Look > Colors): high, getting low, low.
+local ROLE = { green = "good", orange = "warn", red = "bad" }
+local function LevelPalette(level)
+    return ROLE[level] and P.ThemeColor(ROLE[level]) or P.Panel.COLORS.grey
+end
+
 -- The same colors as curves over the health fraction, for hidden health (nil if the game can't).
-local curves
+local curves, curvesFor
 local function Curves()
-    if curves ~= nil then return curves or nil end
-    curves = false
+    if curves ~= nil and curvesFor == P.ThemeKey() then return curves or nil end
+    curves, curvesFor = false, P.ThemeKey()
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return end
     local stops = { { 0, "red" }, { RED_AT / 100, "red" }, { RED_AT / 100 + .001, "orange" },
         { ORANGE_AT / 100, "orange" }, { ORANGE_AT / 100 + .001, "green" }, { 1, "green" } }
@@ -47,7 +53,7 @@ local function Curves()
         if not ok or not c then return end
         if Enum and Enum.LuaCurveType and c.SetType then pcall(c.SetType, c, Enum.LuaCurveType.Linear) end
         for _, stop in ipairs(stops) do
-            local rgb = P.Panel.COLORS[stop[2]][layer]
+            local rgb = LevelPalette(stop[2])[layer]
             pcall(c.AddPoint, c, stop[1], CreateColor(rgb[1], rgb[2], rgb[3], 1))
         end
         made[layer] = c
@@ -172,13 +178,15 @@ function P.Tank.CC(unit)
     end
 end
 
-local STUNNED = { { .92, .78, 1 }, { .72, .35, 1 }, { .82, .5, 1 } }   -- violet: core, rim, glow
+
 local stunText
 
 local function ShowCC(word, left)
     if not stunText then return end
     if not word then stunText:Hide(); return end
     stunText:SetText(left and ("%s  %.0fs"):format(word, math.ceil(left)) or word)
+    local c = P.ThemeColor("stun")[3]
+    stunText:SetTextColor(c[1], c[2], c[3])
     stunText:Show()
 end
 
@@ -205,7 +213,7 @@ local function Draw()
         panel.state = Level(pct)   -- for the bundle legend's most urgent number
         -- The lowest the tank got this fight, for the heal coach.
         if P.Fighting() then P.Tank.lowest = math.min(P.Tank.lowest or 100, pct) end
-        panel:Paint(panel.state)
+        panel:Paint(LevelPalette(panel.state))
         if P.Get("tank.flash") and Spiked(pct) then flashUntil = GetTime() + 1 end
     else
         panel.state = nil
@@ -220,7 +228,7 @@ local function Draw()
     local word, left
     if P.Get("tank.stun") then word, left = P.Tank.CC(unit) end
     if word then
-        panel:Paint(STUNNED)
+        panel:Paint(P.ThemeColor("stun"))
         panel.ccPulse = true
     else
         panel.ccPulse = nil
@@ -309,7 +317,7 @@ end
 
 -- A sample for the options preview and Test frame: a tank at 70%.
 function P.Tank.Sample(p)
-    p:Paint("green")
+    p:Paint(LevelPalette("green"))
     p:Show(70, 100, P.Get("tank.text") and "70%" or nil)
     p:Predict(P.Get("tank.heals") and 12 or nil, P.Get("tank.hots") and 8 or nil, 100, HealColor(),
         P.HotPredictionAppearance().color)
