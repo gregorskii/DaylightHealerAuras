@@ -1220,8 +1220,9 @@ do
         if id == 33076 then return "Places a spell on the target that heals them for 800 the next time they take damage." end
         return realDesc(id)
     end
-    local est = P.CoachBounces({ id = 33076, name = "Prayer of Mending", total = 6800, casts = 2 })
-    check("PoM: about 4.2 heals a cast (6,800 over 800 a heal over 2 casts)", est == "~4.2 heals a cast", est)
+    -- (Numbers that don't land on a .x5: rounding one differs between machines.)
+    local est = P.CoachBounces({ id = 33076, name = "Prayer of Mending", total = 6720, casts = 2 })
+    check("PoM: about 4.2 heals a cast (6,720 over 800 a heal over 2 casts)", est == "~4.2 heals a cast", est)
     check("PoM: nothing when it can't be right (casts went uncounted)", P.CoachBounces({ id = 33076, name = "Prayer of Mending", total = 74400, casts = 2 }) == nil)
     check("PoM: nothing for another heal", P.CoachBounces({ id = 2060, name = "Greater Heal 4", total = 6800, casts = 2 }) == nil)
     check("PoM: nothing without casts (or mid-fight)", P.CoachBounces({ id = 33076, name = "Prayer of Mending", total = 6800 }) == nil)
@@ -1231,7 +1232,7 @@ do
     Env.fire("PLAYER_REGEN_DISABLED")
     Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "p1", 33076)
     Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "p2", 33076)
-    Env.meter = { combatSpells = { { spellID = 33110, totalAmount = 6800, overkillAmount = 0 } } }
+    Env.meter = { combatSpells = { { spellID = 33110, totalAmount = 6720, overkillAmount = 0 } } }
     P.Coach.ResetBaseline(); P.Coach.ReadFight()
     local rep = P.CoachFightReport()
     check("PoM: casts found under the heal's id", rep and rep.list[1] and rep.list[1].casts == 2, rep and rep.list[1] and rep.list[1].casts)
