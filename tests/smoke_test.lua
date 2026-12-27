@@ -60,11 +60,11 @@ Env.module.OnSettingChanged(nil, "layout.radius")
 -- Mana's position: above, or a third column on a side.
 Env.settings.mana = { position = "above" }
 Env.module.OnSettingChanged(nil, "mana.position")
-check("mana above: outside the tank arc (also above, Order 1)", ring("DaylightHealerAuraMana") == 160, ring("DaylightHealerAuraMana"))
+check("mana above: outside the tank arc (also above, Order 1)", ring("DaylightHealerAuraMana") == 170, ring("DaylightHealerAuraMana"))
 Env.settings.mana = { position = "right" }
 Env.module.OnSettingChanged(nil, "mana.position")
 local mx = offset("DaylightHealerAuraMana")
-check("mana on the right: on the next circle out from the shield", ring("DaylightHealerAuraMana") == 160, ring("DaylightHealerAuraMana"))
+check("mana on the right: on the next circle out from the shield", ring("DaylightHealerAuraMana") == 170, ring("DaylightHealerAuraMana"))
 Env.settings.mana = { position = "right" }
 Env.settings.shield = { enabled = false }
 Env.module.OnSettingChanged(nil, "shield.enabled")
@@ -79,13 +79,13 @@ Env.settings.threat = { side = "left" }
 Env.settings.mana = { position = "left" }
 Env.module.OnSettingChanged(nil, "mana.position")
 check("all on the left: shield, threat, mana on concentric circles", ring("DaylightHealerAuraShield") == 120
-    and ring("DaylightHealerAuraThreat") == 160 and ring("DaylightHealerAuraMana") == 200,
+    and ring("DaylightHealerAuraThreat") == 170 and ring("DaylightHealerAuraMana") == 220,
     ("%s %s %s"):format(ring("DaylightHealerAuraShield"), ring("DaylightHealerAuraThreat"), ring("DaylightHealerAuraMana")))
 Env.settings.mana.order = 1
 Env.settings.shield.order = 3
 Env.module.OnSettingChanged(nil, "mana.order")
 check("Order: mana closest, shield outermost", ring("DaylightHealerAuraMana") == 120
-    and ring("DaylightHealerAuraShield") == 200,
+    and ring("DaylightHealerAuraShield") == 220,
     ("%s %s"):format(ring("DaylightHealerAuraMana"), ring("DaylightHealerAuraShield")))
 -- Rings: further out is longer and curves more; labels move or hide.
 local manaPanel = P.Mana._panel.frame
@@ -173,7 +173,7 @@ Env.settings.mana = { position = "below", order = 2 }
 Env.module.OnSettingChanged(nil, "threat.side")
 local _, ty = offset("DaylightHealerAuraThreat")
 _, my = offset("DaylightHealerAuraMana")
-check("threat and mana below: two arcs on concentric circles", ring("DaylightHealerAuraThreat") == 120 and ring("DaylightHealerAuraMana") == 160, ("%s %s"):format(ty, my))
+check("threat and mana below: two arcs on concentric circles", ring("DaylightHealerAuraThreat") == 120 and ring("DaylightHealerAuraMana") == 170, ("%s %s"):format(ty, my))
 ok, err = pcall(Env.tick, .25)
 check("a threat arc draws without error", ok, err)
 Env.settings.threat, Env.settings.mana = nil, nil
@@ -513,6 +513,30 @@ Env.settings.layout = { stack = "bundle" }
 ok, err = pcall(sample.Refresh, 420, 260)
 check("the preview draws a bundle", ok, err)
 Env.settings.shield, Env.settings.threat, Env.settings.mana, Env.settings.layout = nil, nil, nil, nil
+
+-- The preview's chips: Ring (start) and Cleanse, one always on.
+local views = sample.Views()
+check("preview chips: Ring and Cleanse, Ring on", #views == 2 and views[2].key == "ring" and views[2].on and not views[1].on)
+check("preview chips: one view always on", sample.viewsExclusive == true)
+sample.SetView("cleanse", true)
+ok, err = pcall(function() height = sample.Refresh(420, 260) end)
+check("the cleanse view lays out", ok and type(height) == "number" and height > 0 and height <= 260, err or height)
+local parts = sample.Parts()
+check("the cleanse view: the squares and the filter bar, clickable", #parts == 2 and parts[1].keys[1] == "cleanse.enabled", #parts)
+-- Same layout code as the real grid: with 5 a row and groups on their own rows, square 6 starts row 2.
+local cell6
+for _, f in ipairs(Env.frames) do
+    local pt = f._point
+    if pt and f._w == 20 and pt[1] == "TOPLEFT" and pt[5] == -29 and pt[4] == 0 then cell6 = f end
+end
+check("the cleanse view uses the grid's own layout", cell6 ~= nil)
+Env.settings.cleanse = { filters = false }
+sample.Refresh(420, 260)
+check("no filter bar in the preview when it's off", #sample.Parts() == 1)
+Env.settings.cleanse = nil
+sample.SetView("ring", true)
+sample.Refresh(420, 260)
+check("back to the ring", #sample.Parts() == 4, #sample.Parts())
 
 local procs = Env.region("Frame")
 DaylightUI.API.GetFrame = function(name) if name == "procs" then return procs end end
@@ -909,8 +933,13 @@ P.CoachWindowPop()
 check("pop-up: folded", P.CoachWindowSummary() and _G.DaylightHealerAuraCoachWindow._shown)
 Env.now = Env.now + 50
 Env.tick(1.1)
-check("pop-up: gone after 45 seconds, folded", _G.DaylightHealerAuraCoachWindow._shown == false)
+check("pop-up: stays until you close it (no timer)", _G.DaylightHealerAuraCoachWindow._shown == true)
+_G.DaylightHealerAuraCoachClose._scripts.OnClick()
+check("the × closes it", _G.DaylightHealerAuraCoachWindow._shown == false)
+P.CoachWindowUpdate()
+check("...and it stays closed", _G.DaylightHealerAuraCoachWindow._shown == false)
 P.CoachWindowPop()
+check("the next fight's pop-up brings it back", _G.DaylightHealerAuraCoachWindow._shown == true)
 Env.fire("PLAYER_REGEN_DISABLED")
 check("pop-up: gone when the next fight starts", _G.DaylightHealerAuraCoachWindow._shown == false)
 Env.fire("PLAYER_REGEN_ENABLED")
@@ -996,7 +1025,8 @@ C_Spell.GetSpellName = function(id) if id == 2055 then return "Heal" end if id =
 C_Spell.GetSpellPowerCost = function(id) if id == 2055 then return { { type = 0, cost = 100 } } end return realCost4(id) end
 for i = 1, 5 do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g" .. i, 10965) end
 for i = 1, 5 do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "h" .. i, 2055) end
--- Pushed back 3 times; a 30 s fight casting nonstop (inside the five-second rule throughout).
+-- Pushed back 3 of 10 heals started; a 30 s fight casting nonstop (inside the five-second rule throughout).
+for _ = 1, 10 do Env.fire("UNIT_SPELLCAST_START", "player"); Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "s", 10965); Env.fire("UNIT_SPELLCAST_STOP", "player") end
 for _ = 1, 3 do Env.fire("UNIT_SPELLCAST_DELAYED", "player") end
 for _ = 1, 30 do
     Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 10965)
@@ -1015,17 +1045,212 @@ local lessons = table.concat(P.CoachLessons({
     { id = 2055, name = "Heal 2", total = 4000, over = 0, casts = 5 },
     { id = 139, name = "Renew 10", total = 2000, over = 1000, casts = 4 },
 }), " | ")
-check("lesson: one rank heals far more per mana", lessons:find("Heal 2 heals 8%.0 per mana, Greater Heal 4 only 1%.8"), lessons)
+check("lesson: no rank tip across different spells (Heal against Greater Heal)", not lessons:find("per mana, Greater Heal 4 only"), lessons)
+local sameSpell = table.concat(P.CoachLessons({
+    { name = "Greater Heal 1", hpm = 4.6, casts = 6, total = 4000, over = 100 },
+    { name = "Greater Heal 4", hpm = 3.1, casts = 6, total = 9000, over = 2000 },
+}), " | ")
+check("lesson: one spell's ranks compared", sameSpell:find("Greater Heal 1 heals 4%.6 per mana, Greater Heal 4 only 3%.1"), sameSpell)
+local unknownOver = { { name = "Greater Heal 4", hpm = 4.6, casts = 6, total = 9000, over = 0 },
+    { name = "Greater Heal 1", hpm = 3.1, casts = 6, total = 4000, over = 0 } }
+unknownOver.overUnknown = true
+local big = table.concat(P.CoachLessons(unknownOver), " | ")
+check("lesson: overheal unknown, no tip favoring the bigger rank (overheal flatters it)", not big:find("Greater Heal 4 heals"), big)
 check("lesson: a HoT overhealing", lessons:find("Renew overhealed 50%%"), lessons)
-check("lesson: regen hardly ran", lessons:find("Your regen ran only"), lessons)
-check("lesson: pushed back", lessons:find("pushed your casts back 3 times"), lessons)
+check("lesson: regen hardly ran while overhealing", lessons:find("You overhealed 32%% and your regen ran only"), lessons)
+local busy = table.concat(P.CoachLessons({
+    { id = 10965, name = "Greater Heal 4", total = 9500, over = 500, casts = 5 },
+}), " | ")
+check("lesson: no regen nag when the group needed every heal (little overheal)", not busy:find("regen ran only"), busy)
+check("lesson: pushed back, as a share of heals started", lessons:find("pushed back 3 of your 10 heals %(30%%%)"), lessons)
 check("lesson: how low the tank got", lessons:find("The tank dropped to 18%%"), lessons)
 local r1 = P.CoachWindowRow(1)
 -- Greater Heal 4: 5,500 landed over 35 casts of 600 mana = 0.26 per mana.
-check("opened rows show healing per mana", r1 and r1.hpm == "0.3", r1 and r1.hpm)
+check("opened rows show healing per mana (5,500 landed over 45 casts of 600)", r1 and r1.hpm == "0.2", r1 and r1.hpm)
 P.Tank.lowest = nil
 C_Spell.GetSpellName, C_Spell.GetSpellPowerCost, C_Spell.GetSpellDescription = realName4, realCost4, realDesc4
 Env.settings.coachWidget, Env.meter = nil, nil
+
+-- Opened, the sample draws it: per mana big with the last fights, the stacked bars, the meters,
+-- one tip with the rest on hover.
+Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "always", expanded = true }
+Env.unlocked = true
+P.CoachWindowUpdate()
+local g = P.CoachWindowGraphs()
+check("coach graphs: per mana, big", g and g.big == "3.1", g and g.big)
+check("coach graphs: the last fights' graph", g and g.spark)
+check("coach graphs: healing mix and mana as stacked bars", g and g.mix and g.mana)
+check("coach graphs: casting, regen and tank meters", g and g.casting and g.regen and g.tank)
+check("coach graphs: a key over the heal rows (colors, per mana, casts)", g and g.key)
+local _, tipCount = (P.CoachWindowFooter() or ""):gsub("\n\n", "")
+check("Heal Stats opened: the Coach shows up to three tips", tipCount == 2, tipCount)
+-- The two sections fold on their own: tap Stats or Coach.
+local statsHead, coachHead = _G.DaylightHealerAuraStatsHead, _G.DaylightHealerAuraCoachHead
+check("sections: Stats and Coach headings", statsHead._shown and coachHead._shown and statsHead.label._text == "Stats  -")
+statsHead._scripts.OnClick()
+g = P.CoachWindowGraphs()
+check("sections: Stats folded hides the bars, keeps the tips", not g.mix and not g.casting and (P.CoachWindowFooter() or "") ~= ""
+    and statsHead.label._text == "Stats  +")
+coachHead._scripts.OnClick()
+check("sections: Coach folded hides the tips", not P.CoachWindowGraphs().tips and coachHead.label._text == "Coach  +")
+statsHead._scripts.OnClick(); coachHead._scripts.OnClick()
+g = P.CoachWindowGraphs()
+check("sections: both open again", g.mix and coachHead.label._text == "Coach  -")
+Env.unlocked = false
+Env.settings.coachWidget = nil
+P.CoachWindowUpdate()
+
+-- The run's summary: fights add up while in a dungeon; leaving it shows the whole run.
+do
+    GetInstanceInfo = function() return "Scholomance" end
+    Env.instance = "party"
+    Env.fire("PLAYER_ENTERING_WORLD")
+    local MC = P.CoachParts.MIX_COLORS
+    local function fight(ratio, landed, mana, lesson)
+        P.RunRecordFight({ ratio = ratio, duration = 30, casting = 12, regen = 9, pushed = 1, stopped = 0, cleanses = 1,
+            cleanseTimes = { 2 }, tankLow = 40, overUnknown = false, mana = { heals = mana },
+            mix = { { "direct", landed, MC.direct }, { "HoTs", 0, MC.hots }, { "group", 0, MC.group }, { "shields", 0, MC.shields } },
+            list = { { id = 10965, name = "Greater Heal 4", total = landed + 500, over = 500, casts = 3 } },
+            lessons = { lesson } })
+    end
+    fight(3, 3000, 1000, "Damage pushed your casts back 3 times. Heal from out of melee.")
+    fight(2, 2000, 1000, "Damage pushed your casts back 4 times. Heal from out of melee.")
+    fight(4, 4000, 1000, "The tank dropped to 18%. Start heals earlier.")
+    local run = P.RunState()
+    check("run: fights add up in a dungeon", run and #run.fights == 3, run and #run.fights)
+    -- In the dungeon, the coach's Dungeon tab shows the run so far.
+    Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "always", expanded = true }
+    P.CoachWindowUpdate()
+    local tab = _G.DaylightHealerAuraCoachRunTab
+    check("run tab: shown in the dungeon", tab and tab._shown == true and tab.label._text == "Dungeon", tab and tab.label._text)
+    -- Above the title's click area (level 1 here), so tapping it never folds the window.
+    check("run tab: above the title's click area", (rawget(tab, "_level") or 0) >= 3, rawget(tab, "_level"))
+    tab._scripts.OnClick()
+    local g2 = P.CoachWindowGraphs()
+    check("run tab: the run's healing per mana", g2 and g2.big == "3.0", g2 and g2.big)
+    check("run tab: the habit as the tip", (P.CoachWindowFooter() or ""):find("^2×"), P.CoachWindowFooter())
+    -- The fight bars in the graph are tappable: each opens its fight, as it ended.
+    local bar1, bar2 = _G.DaylightHealerAuraCoachFightBar1, _G.DaylightHealerAuraCoachFightBar2
+    check("run tab: each fight's bar can be tapped", bar1 and bar1._shown == true and bar1.fight == 1, bar1 and bar1.fight)
+    bar1._scripts.OnClick(bar1)
+    check("run tab: fight 1", tab.label._text == "Fight 1/3" and P.CoachWindowGraphs().big == "3.0", tab.label._text)
+    bar2._scripts.OnClick(bar2)
+    check("run tab: fight 2, its own numbers and tip", tab.label._text == "Fight 2/3" and P.CoachWindowGraphs().big == "2.0"
+        and (P.CoachWindowFooter() or ""):find("pushed your casts back 4"), P.CoachWindowFooter())
+    bar2._scripts.OnClick(bar2)
+    check("run tab: tapping it again goes back to the whole run", tab.label._text == "Dungeon")
+    bar1._scripts.OnClick(bar1)
+    tab._scripts.OnClick()
+    check("run tab: tapping the tab goes back to the whole run", tab.label._text == "Dungeon")
+    _G.DaylightHealerAuraCoachFightTab._scripts.OnClick()
+    g2 = P.CoachWindowGraphs()
+    check("fight tab: back to the last fight", not g2 or g2.big ~= "3.0", g2 and g2.big)
+    Env.settings.coachWidget = nil
+    -- A reload: the saved table is all that's left (the game writes it and reads it back).
+    local function copy(t) if type(t) ~= "table" then return t end local o = {} for k, v in pairs(t) do o[k] = copy(v) end return o end
+    check("run: kept in the game's saved table", DaylightHealerAurasRunDB and DaylightHealerAurasRunDB.run and #DaylightHealerAurasRunDB.run.fights == 3)
+    DaylightHealerAurasRunDB = copy(DaylightHealerAurasRunDB)
+    Env.fire("PLAYER_ENTERING_WORLD")
+    run = P.RunState()
+    check("run: a reload in the dungeon carries on", run and #run.fights == 3, run and #run.fights)
+    -- After a reload, a fight's heals add to the ones before it (one entry per heal, not two copies).
+    fight(3, 3000, 1000, "Damage pushed your casts back 3 times. Heal from out of melee.")
+    local gh = run.spells[10965]
+    check("run: a heal keeps adding up after a reload", gh and gh.casts == 12, gh and gh.casts)
+    Env.instance = nil
+    Env.fire("PLAYER_ENTERING_WORLD")
+    local out = P.RunSummaryLines()
+    check("run: leaving the dungeon shows the summary", out.shown == true)
+    check("run: where, and how many fights", out.sub and out.sub:find("Scholomance") and out.sub:find("4 fights"), out.sub)
+    check("run: healing per mana for the whole run", out.big == "3.0", out.big)
+    check("run: how it went", out.line and out.line:find("pushed back 4") and out.line:find("cleanses 4"), out.line)
+    check("run: the habit that came up most, counted across fights", out.habits and out.habits:find("3×") and out.habits:find("pushed your casts"), out.habits)
+    _G.DaylightHealerAuraRunClose._scripts.OnClick()
+    check("run: the × closes it", P.RunSummaryLines().shown == false)
+    P.RunSummaryCommand()
+    check("run: /dui aura run brings it back", P.RunSummaryLines().shown == true)
+    -- A short visit (one fight) shows nothing.
+    Env.instance = "party"; Env.fire("PLAYER_ENTERING_WORLD")
+    _G.DaylightHealerAuraRunClose._scripts.OnClick()
+    fight(3, 3000, 1000, "x")
+    Env.instance = nil; Env.fire("PLAYER_ENTERING_WORLD")
+    check("run: one fight isn't a run", P.RunSummaryLines().shown == false)
+    -- Back in the same dungeon long after (a new lockout): a new run, not the old one carried on.
+    Env.instance = "party"; Env.fire("PLAYER_ENTERING_WORLD")
+    fight(3, 3000, 1000, "x")
+    Env.now = Env.now + 3600
+    DaylightHealerAurasRunDB = copy(DaylightHealerAurasRunDB)
+    Env.fire("PLAYER_ENTERING_WORLD")
+    run = P.RunState()
+    check("run: an hour later it starts over", run and #run.fights == 0, run and #run.fights)
+    -- Another dungeon: a new run.
+    fight(3, 3000, 1000, "x")
+    GetInstanceInfo = function() return "Stratholme" end
+    Env.fire("PLAYER_ENTERING_WORLD")
+    run = P.RunState()
+    check("run: another dungeon starts a new run", run and run.name == "Stratholme" and #run.fights == 0)
+    GetInstanceInfo = function() return "Scholomance" end
+    Env.instance = nil; Env.fire("PLAYER_ENTERING_WORLD")
+    -- The coach's real read of a fight makes the report the run adds up.
+    Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 4000, overkillAmount = 1000 } } }
+    P.Coach.ResetBaseline(); P.Coach.ReadFight()
+    local rep = P.CoachFightReport()
+    check("run: a fight's report from the coach", rep and rep.list[1] and rep.list[1].total == 4000 and rep.list[1].over == 1000)
+    check("run: ...read once", P.CoachFightReport() == nil)
+    Env.meter = nil
+    GetInstanceInfo = nil
+end
+
+-- Per mana is over the mana spent healing: cleanses, buffs and damage don't drag it down.
+check("per mana: heals and shields only", P.HealingMana({ heals = 600, shields = 100, cleanses = 300, buffs = 200 }) == 700)
+
+-- The rank tip compares heals, not a shield (it absorbs; its per mana doesn't compare).
+do
+    local tips = table.concat(P.CoachLessons({
+        { name = "Greater Heal 1", hpm = 4.1, casts = 5, total = 4000, over = 0 },
+        { name = "Power Word: Shield 9", hpm = 1.9, casts = 5, total = 1500, over = 0 },
+    }), " | ")
+    check("rank tip: no shield in it", not tips:find("Power Word: Shield"), tips)
+end
+
+-- Prayer of Mending: heals a cast, estimated from its healing, one heal's amount and the casts.
+do
+    local realDesc = C_Spell.GetSpellDescription
+    C_Spell.GetSpellDescription = function(id)
+        if id == 33076 then return "Places a spell on the target that heals them for 800 the next time they take damage." end
+        return realDesc(id)
+    end
+    local est = P.CoachBounces({ id = 33076, name = "Prayer of Mending", total = 6800, casts = 2 })
+    check("PoM: about 4.2 heals a cast (6,800 over 800 a heal over 2 casts)", est == "~4.2 heals a cast", est)
+    check("PoM: nothing when it can't be right (casts went uncounted)", P.CoachBounces({ id = 33076, name = "Prayer of Mending", total = 74400, casts = 2 }) == nil)
+    check("PoM: nothing for another heal", P.CoachBounces({ id = 2060, name = "Greater Heal 4", total = 6800, casts = 2 }) == nil)
+    check("PoM: nothing without casts (or mid-fight)", P.CoachBounces({ id = 33076, name = "Prayer of Mending", total = 6800 }) == nil)
+    -- The meter files PoM's healing under its heal's id (33110), not the cast's (33076): casts match by name.
+    local realName = C_Spell.GetSpellName
+    C_Spell.GetSpellName = function(id) if id == 33076 or id == 33110 then return "Prayer of Mending" end return realName(id) end
+    Env.fire("PLAYER_REGEN_DISABLED")
+    Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "p1", 33076)
+    Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "p2", 33076)
+    Env.meter = { combatSpells = { { spellID = 33110, totalAmount = 6800, overkillAmount = 0 } } }
+    P.Coach.ResetBaseline(); P.Coach.ReadFight()
+    local rep = P.CoachFightReport()
+    check("PoM: casts found under the heal's id", rep and rep.list[1] and rep.list[1].casts == 2, rep and rep.list[1] and rep.list[1].casts)
+    check("PoM: the estimate from the cast's tooltip", P.CoachBounces(rep.list[1]) == "~4.2 heals a cast", P.CoachBounces(rep.list[1]))
+    Env.meter = nil
+    C_Spell.GetSpellName = realName
+    C_Spell.GetSpellDescription = realDesc
+end
+
+-- A legend too long for one line wraps onto the next (six kinds of mana in the window's width).
+do
+    local bar = P.CoachParts.StackBar(Env.region("Frame"))
+    local parts = {}
+    for i = 1, 6 do parts[i] = { "kind" .. i, 10, { 1, 1, 1 } } end
+    local h1 = bar.Paint("Mana", { parts[1], parts[2] }, 384, true)
+    for _, k in ipairs(bar.keys) do rawset(k.text, "GetStringWidth", function() return 70 end) end
+    local h6 = bar.Paint("Mana", parts, 384, true)
+    check("legend: six wide entries wrap to a second line", h6 > h1, h1 .. " " .. h6)
+end
 
 -- The meter leaving overheal out (all 0): unknown, not "0%".
 Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "always" }
@@ -1058,6 +1283,7 @@ local function fightWith(landed, casts)
     Env.combat = true
     Env.fire("PLAYER_REGEN_DISABLED")
     for i = 1, casts do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "r" .. i, 10965) end   -- 600 mana each
+    for _ = 1, 30 do Env.tick(1) end   -- 30 s: fights of a similar length
     Env.combat = false
     Env.meter = { combatSpells = { { spellID = 10965, totalAmount = landed, overkillAmount = 0 } } }
     P.Coach.ResetBaseline(); P.Coach.ReadFight()
@@ -1065,9 +1291,11 @@ local function fightWith(landed, casts)
 end
 fightWith(6000, 2)   -- 5.0 per mana
 fightWith(6000, 2)
+fightWith(6000, 2)
+fightWith(6000, 2)   -- four fights this long: a usual to compare with
 fightWith(3000, 2)   -- 2.5: well below the usual 5.0
 local lessons2 = table.concat(P.CoachLessons({ { id = 10965, name = "Greater Heal 4", total = 3000, over = 0, casts = 2 } }), " | ")
-check("the fight's healing per mana, below your usual: a lesson", lessons2:find("2%.5 healing per mana, below your usual"), lessons2)
+check("the fight's healing per mana, below your usual for fights this long: a lesson", lessons2:find("2%.5 healing per mana, below your usual %d%.%d for fights this long"), lessons2)
 check("...naming where the mana went", lessons2:find("Most of your mana went to Greater Heal 4"), lessons2)
 Env.settings.coachWidget, Env.meter = nil, nil
 P.CoachWindowUpdate()
@@ -1077,8 +1305,12 @@ Env.settings.coachWidget = { enabled = true, where = "anywhere" }
 local function regenFight()
     Env.combat = true
     Env.fire("PLAYER_REGEN_DISABLED")
-    for _ = 1, 25 do Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "a", 10965); Env.tick(1) end
-    for _ = 1, 3 do Env.fire("UNIT_SPELLCAST_DELAYED", "player") end
+    for _ = 1, 12 do
+        Env.fire("UNIT_SPELLCAST_START", "player"); Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "a", 10965)
+        Env.fire("UNIT_SPELLCAST_STOP", "player"); Env.tick(1)
+    end
+    for _ = 1, 4 do Env.fire("UNIT_SPELLCAST_DELAYED", "player") end
+    P.Tank.lowest = 18   -- the top tip, with the pushback one under it
     Env.combat = false
     Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9000, overkillAmount = 0 } } }
     P.Coach.ResetBaseline(); P.Coach.ReadFight()
@@ -1091,6 +1323,14 @@ regenFight()
 local second = footerText()
 check("the first time: one lesson", first and not first:find("Again") and not first:find("\n"), first)
 check("again next fight: marked, with the next lesson under it", second and second:find("^Again: ") and second:find("\n"), second)
+P.Tank.lowest = nil
+-- A clean fight: a line on what went well, never marked again.
+Env.combat = true
+Env.fire("PLAYER_REGEN_DISABLED")
+Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "n", 10965)
+Env.combat = false
+local clean = P.CoachLessons({ { name = "Renew 9", total = 900, over = 0, casts = 1 } })
+check("nothing to change: what went well", #clean == 1 and clean[1]:find("^Nice: "), clean[1])
 Env.settings.coachWidget, Env.meter = nil, nil
 P.CoachWindowUpdate()
 
@@ -1213,8 +1453,10 @@ do
             end
         end
     end
-    check("four tabs: Ring, Pieces, Coach, Group", table.concat(tabs, ",") == "Ring,Pieces,Coach,Group", table.concat(tabs, ","))
-    check("fewer rows than the 95 it had", rows < 95, rows)
+    check("four tabs: Ring, Pieces, Heal Stats + Coach, Group", table.concat(tabs, ",") == "Ring,Pieces,Heal Stats + Coach,Group", table.concat(tabs, ","))
+    -- A guard against the page growing unchecked: 95 before the cleanup, raised for the cleanse
+    -- squares and the run summary.
+    check("no more than 96 rows", rows <= 96, rows)
     check("no setting on two rows", dup == nil, dup)
     local function row(label)
         for _, g in ipairs(page.groups) do
@@ -1244,6 +1486,291 @@ do
     end
     check("each theme has its own colors, high and low apart", distinct >= 5, distinct)
     Env.settings.layout = nil
+end
+
+-- Layouts besides the ring: the half ring puts every piece side by side on one arc, in its Order;
+-- the stack lines straight bars up, the first closest.
+do
+    Env.settings.tank = { enabled = true }
+    Env.settings.layout = { shape = "half", side = "below" }
+    Env.module.OnSettingChanged(nil, "layout.shape")
+    local xs = {}
+    for _, name in ipairs({ "DaylightHealerAuraShield", "DaylightHealerAuraThreat", "DaylightHealerAuraMana", "DaylightHealerAuraTank" }) do
+        local x, y = offset(name)
+        xs[#xs + 1] = { x = x or 0, y = y or 0 }
+    end
+    check("half ring below: all under you", xs[1].y < 0 and xs[2].y < 0 and xs[3].y < 0 and xs[4].y < 0,
+        ("%.0f %.0f %.0f %.0f"):format(xs[1].y, xs[2].y, xs[3].y, xs[4].y))
+    -- Order: shield 1, tank 1 (ties go shield first), threat 2, mana 3.
+    check("half ring below: left to right in their Order", xs[1].x < xs[4].x and xs[4].x < xs[2].x and xs[2].x < xs[3].x,
+        ("%.0f %.0f %.0f %.0f"):format(xs[1].x, xs[2].x, xs[3].x, xs[4].x))
+    check("half ring: the pieces draw along a path", P.Threat._panel.path ~= nil and P.Shield._panel.path ~= nil)
+    local tp = P.Threat._panel
+    check("half ring: plates turned toward you", tp.plates[1].core.turned == true)
+    Env.settings.layout = { shape = "stack", side = "right" }
+    Env.module.OnSettingChanged(nil, "layout.shape")
+    local a = offset("DaylightHealerAuraShield")
+    local b = offset("DaylightHealerAuraTank")
+    check("stack on the right: the first closest", a > 0 and b > a, tostring(a) .. " " .. tostring(b))
+    Env.settings.layout = nil
+    Env.module.OnSettingChanged(nil, "layout.shape")
+    check("back on the ring: no path", P.Threat._panel.path == nil and P.Shield._panel.path == nil)
+    for _, id in ipairs({ "comet", "dial", "gradient", "daylight", "capsule", "shards" }) do
+        Env.settings.layout = { style = id, shape = "half" }
+        Env.module.OnSettingChanged(nil, "layout.style")
+    end
+    Env.settings.layout = nil
+    Env.settings.tank = nil
+    Env.module.OnSettingChanged(nil, "layout.style")
+    check("the new looks lay out on the half ring too", true)
+end
+
+-- A raid with two tanks: the second gets its own piece, just outside the first; without one it
+-- takes no place.
+do
+    local oldRaid, oldMembers, oldGroup = Env.raid, Env.members, Env.group
+    local oldRoles = Env.roles
+    Env.group, Env.raid, Env.members = true, true, 4
+    Env.roles = { raid1 = "TANK", raid2 = "TANK" }
+    local oldUnits = Env.units
+    Env.units = setmetatable({ raid1 = true, raid2 = true, raid3 = true, raid4 = true }, { __index = oldUnits })
+    local first, second = P.TankUnit(), P.SecondTankUnit()
+    check("two tanks: the first and the second by role", first == "raid1" and second == "raid2",
+        tostring(first) .. " " .. tostring(second))
+    Env.module.OnSettingChanged(nil, "tank2.enabled")
+    local t1 = ring("DaylightHealerAuraTank")
+    local _, y2 = offset("DaylightHealerAuraTank2")
+    check("second tank: above, outside the first", y2 and y2 > 0 and DaylightHealerAuraTank2._shown ~= false, tostring(y2))
+    Env.roles = { raid1 = "TANK" }
+    check("one tank: no second", P.SecondTankUnit() == nil)
+    Env.raid, Env.members, Env.group, Env.roles, Env.units = oldRaid, oldMembers, oldGroup, oldRoles, oldUnits
+    Env.module.OnSettingChanged(nil, "tank2.enabled")
+    check("the tank stays on its ring", t1 == 120, t1)
+end
+
+-- In raids: another layout while in a raid (a half ring above), the usual one outside.
+do
+    Env.settings.tank = { enabled = true }
+    Env.settings.layout = { shape = "ring", raidShape = "half", raidSide = "above" }
+    local oldRaid = Env.raid
+    Env.raid = false
+    check("in raids: the ring outside a raid", P.ShapeKind() == "ring", P.ShapeKind())
+    Env.raid = true
+    Env.module.OnSettingChanged(nil, "layout.raidShape")
+    check("in raids: the half ring in one", P.ShapeKind() == "half", P.ShapeKind())
+    local _, y = offset("DaylightHealerAuraMana")
+    check("in raids: mana above you", y and y > 0, y)
+    Env.settings.layout.raidShape = "same"
+    check("in raids: same follows Layout", P.ShapeKind() == "ring", P.ShapeKind())
+    Env.raid = oldRaid
+    Env.settings.layout = nil
+    Env.module.OnSettingChanged(nil, "layout.shape")
+end
+
+-- Cleanse squares: the spells a priest's clicks cast, who goes in which square, and the layout and
+-- filters, run as the game's restricted Lua against stand-in buttons.
+do
+    local realKnown, realName = IsPlayerSpell, C_Spell.GetSpellName
+    local NAMES = { [527] = "Dispel Magic", [988] = "Dispel Magic", [552] = "Abolish Disease", [528] = "Cure Disease" }
+    IsPlayerSpell = function(id) return id == 988 or id == 528 or realKnown(id) end
+    C_Spell.GetSpellName = function(id) return NAMES[id] or realName(id) end
+    local plan, kinds = P.CleansePlan("PRIEST")
+    check("cleanse: left-click is Dispel Magic", plan[1] and plan[1].name == "Dispel Magic", plan[1] and plan[1].name)
+    check("cleanse: right-click falls back to Cure Disease", plan[2] and plan[2].name == "Cure Disease", plan[2] and plan[2].name)
+    check("cleanse: magic on the left, disease on the right", kinds.Magic == 1 and kinds.Disease == 2)
+    IsPlayerSpell = function(id) return id == 552 or id == 527 end
+    plan = P.CleansePlan("PRIEST")
+    check("cleanse: Abolish Disease once known", plan[2] and plan[2].name == "Abolish Disease")
+    check("cleanse: a warrior has nothing to cast", next((P.CleansePlan("WARRIOR"))) == nil)
+
+    -- A raid of 7: groups given out of order, sorted by group.
+    local SUB = { 3, 1, 2, 1, 3, 2, 1 }
+    GetRaidRosterInfo = function(i) return "P" .. i, 0, SUB[i] end
+    Env.raid, Env.group, Env.members = true, true, 7
+    local list, mine = P.CleanseRoster()
+    local order = {}
+    for _, e in ipairs(list) do order[#order + 1] = e.group end
+    check("cleanse: the raid sorted by group", table.concat(order, ",") == "1,1,1,2,2,3,3", table.concat(order, ","))
+    check("cleanse: raid order kept inside a group", list[1].unit == "raid2" and list[2].unit == "raid4")
+    check("cleanse: your group found", mine == 1 or mine == 3, mine)
+
+    -- Daylight UI's raid sorting followed: group then role, or one role order for everyone.
+    -- groups: 1 = raid2, raid4, raid7; 2 = raid3, raid6; 3 = raid1, raid5
+    Env.roles = { raid3 = "TANK", raid6 = "TANK", raid7 = "TANK", raid1 = "HEALER" }
+    Env.settings.raid = { sortBy = "grouprole" }
+    list = P.CleanseRoster()
+    local units = {}
+    for _, e in ipairs(list) do units[#units + 1] = e.unit end
+    check("cleanse: group, then role", table.concat(units, ",") == "raid7,raid2,raid4,raid3,raid6,raid1,raid5", table.concat(units, ","))
+    Env.settings.raid = { sortBy = "role" }
+    local grouped
+    list, _, grouped = P.CleanseRoster()
+    units = {}
+    for _, e in ipairs(list) do units[#units + 1] = e.unit end
+    check("cleanse: role: tanks, healers, then the rest", table.concat(units, ",") == "raid3,raid6,raid7,raid1,raid2,raid4,raid5", table.concat(units, ","))
+    check("cleanse: one role order isn't kept by group", grouped == false)
+    Env.settings.raid = nil
+    -- A party: Daylight UI sorts it by role unless told otherwise.
+    Env.raid, Env.members = false, 3
+    Env.units.party1, Env.units.party2 = true, true
+    Env.roles = { party2 = "TANK", party1 = "DAMAGER", player = "HEALER" }
+    list = P.CleanseRoster()
+    units = {}
+    for _, e in ipairs(list) do units[#units + 1] = e.unit end
+    check("cleanse: a party by role, like Daylight UI's", table.concat(units, ",") == "party2,player,party1", table.concat(units, ","))
+    Env.roles = {}
+    Env.raid, Env.members = true, 7
+
+    -- The layout and the filters, run against stand-in secure frames.
+    local function handle(attrs)
+        local h = { attrs = attrs or {}, refs = {}, shown = false }
+        function h:GetAttribute(k) return self.attrs[k] end
+        function h:SetAttribute(k, v) self.attrs[k] = v end
+        function h:GetFrameRef(k) return self.refs[k] end
+        function h:ClearAllPoints() self.point = nil end
+        function h:SetPoint(...) self.point = { ... } end
+        function h:Show() self.shown = true end
+        function h:Hide() self.shown = false end
+        function h:RunAttribute(k)
+            local fn = assert(load("local self = ...\n" .. self.attrs[k], k, "t", { tostring = tostring }))
+            fn(self)
+        end
+        return h
+    end
+    local function grid(groups, attrs)
+        local g = handle(attrs)
+        g.attrs.layout = P.CLEANSE_LAYOUT
+        for n, grp in ipairs(groups) do
+            g.refs["sq" .. n] = handle({ group = grp, has = true, tank = n == 2 or nil })
+        end
+        return g
+    end
+    local function shown(g)
+        local out = {}
+        for n = 1, 40 do local b = g.refs["sq" .. n]; if not b then break end; if b.shown then out[#out + 1] = n end end
+        return table.concat(out, ",")
+    end
+    -- (+ 0 turns LuaJIT's -0, the first row's offset, into 0: the same spot.)
+    local function at(g, n) local p = g.refs["sq" .. n].point; return p and (p[1] .. " " .. (p[4] + 0) .. "," .. (p[5] + 0)) end
+
+    local g = grid({ 1, 1, 1, 2, 2 }, { size = 20, gap = 3, per = 5, groupGap = 6, hdir = 1, vdir = 1, rows = true, groupBreak = true, mode = "all" })
+    g:RunAttribute("layout")
+    check("cleanse layout: everyone shows", shown(g) == "1,2,3,4,5", shown(g))
+    check("cleanse layout: along the first row", at(g, 3) == "TOPLEFT 46,0", at(g, 3))
+    check("cleanse layout: the next group on a new row, a gap further", at(g, 4) == "TOPLEFT 0,-29", at(g, 4))
+    g.attrs.groupBreak = nil
+    g:RunAttribute("layout")
+    check("cleanse layout: without group rows, one row", at(g, 5) == "TOPLEFT 92,0", at(g, 5))
+    g.attrs.per, g.attrs.hdir, g.attrs.vdir = 2, -1, -1
+    g:RunAttribute("layout")
+    check("cleanse layout: 2 a row, growing left and up from the bottom right", at(g, 3) == "BOTTOMRIGHT 0,23", at(g, 3))
+    g.attrs.rows = nil
+    g:RunAttribute("layout")
+    check("cleanse layout: columns first", at(g, 2) == "BOTTOMRIGHT 0,23" and at(g, 3) == "BOTTOMRIGHT -23,0", at(g, 2) .. " " .. at(g, 3))
+
+    -- The filter bar.
+    g = grid({ 1, 1, 2, 3, 4 }, { size = 20, gap = 3, per = 5, hdir = 1, vdir = 1, rows = true, mode = "all", mine = 2 })
+    local function click(which)
+        local b = handle()
+        b.refs.grid = g
+        local fn = assert(load("local self = ...\n" .. P.CleanseFilterSnippet(which), "click", "t", { tostring = tostring }))
+        fn(b)
+    end
+    click(4)
+    check("cleanse filter: a group number from everyone shows just that group", shown(g) == "5", shown(g))
+    click(1)
+    check("cleanse filter: another number adds its group", shown(g) == "1,2,5", shown(g))
+    check("cleanse filter: picked groups close up", at(g, 5) == "TOPLEFT 46,0", at(g, 5))
+    click(4); click(1)
+    check("cleanse filter: the last group off goes back to everyone", shown(g) == "1,2,3,4,5" and g.attrs.mode == "all", shown(g))
+    click("mine")
+    check("cleanse filter: Mine shows your group", shown(g) == "3", shown(g))
+    click("tanks")
+    check("cleanse filter: Tanks shows only the tanks", shown(g) == "2", shown(g))
+    click("all")
+    check("cleanse filter: All shows everyone again", shown(g) == "1,2,3,4,5", shown(g))
+
+    -- The whole setup between fights: who each square casts on and with which click.
+    RegisterStateDriver = function(f, k, v) f._driver = { k, v } end
+    UnregisterStateDriver = function(f) f._driver = nil end
+    Env.combat = false
+    P.CleanseUpdate()
+    local sq1 = _G.DaylightHealerAuraCleanse1
+    check("cleanse: the squares are built", sq1 ~= nil)
+    check("cleanse: square 1 casts on the first of group 1", sq1 and sq1:GetAttribute("unit") == "raid2", sq1 and sq1:GetAttribute("unit"))
+    check("cleanse: left-click casts Dispel Magic", sq1 and sq1:GetAttribute("*spell1") == "Dispel Magic" and sq1:GetAttribute("*type1") == "spell")
+    check("cleanse: right-click casts Abolish Disease", sq1 and sq1:GetAttribute("*spell2") == "Abolish Disease")
+    local sq8 = _G.DaylightHealerAuraCleanse8
+    check("cleanse: squares past the raid cast on no one", sq8 and sq8:GetAttribute("has") == nil and sq8:GetAttribute("unit") == nil)
+    check("cleanse: shows in a group", _G.DaylightHealerAuraCleanseGrid._driver and _G.DaylightHealerAuraCleanseGrid._driver[2] == "[group] show; hide")
+    check("cleanse: the filter bar in a group", _G.DaylightHealerAuraCleanseFilters._driver and _G.DaylightHealerAuraCleanseFilters._driver[2] == "[group] show; hide")
+    local function buttons()
+        local out = {}
+        for _, fb in ipairs(P.CleanseFilterButtons) do if fb._shown then out[#out + 1] = tostring(fb.which) end end
+        return table.concat(out, ",")
+    end
+    check("cleanse: a raid gets every filter", buttons() == "all,mine,tanks,1,2,3,4,5,6,7,8", buttons())
+    Env.raid, Env.members = false, 3
+    _G.DaylightHealerAuraCleanseGrid:SetAttribute("mode", "tanks")
+    P.CleanseUpdate()
+    check("cleanse: a party gets All and Tanks", buttons() == "all,tanks", buttons())
+    check("cleanse: Tanks stays on in a party", _G.DaylightHealerAuraCleanseGrid:GetAttribute("mode") == "tanks")
+    _G.DaylightHealerAuraCleanseGrid:SetAttribute("mode", "pick")
+    P.CleanseUpdate()
+    check("cleanse: a raid's group picks go back to All in a party", _G.DaylightHealerAuraCleanseGrid:GetAttribute("mode") == "all")
+    Env.raid, Env.members = true, 7
+    P.CleanseUpdate()
+    check("cleanse: a handle in /dui unlock", Env.movers.cleanse ~= nil)
+    -- The filter bar fades: hidden while not pointed at, faint while a filter is on, full when pointed at.
+    local bar, gridF = _G.DaylightHealerAuraCleanseFilters, _G.DaylightHealerAuraCleanseGrid
+    for _ = 1, 8 do Env.tick(.1) end
+    check("cleanse filter bar: hidden until pointed at", bar._alpha == 0, bar._alpha)
+    gridF:SetAttribute("mode", "pick")
+    for _ = 1, 8 do Env.tick(.1) end
+    check("cleanse filter bar: faint while filtered", math.abs(bar._alpha - .35) < .01, bar._alpha)
+    gridF:SetAttribute("mode", "all")
+    for _ = 1, 8 do Env.tick(.1) end
+    rawset(gridF, "IsMouseOver", function() return true end)
+    for _ = 1, 4 do Env.tick(.1) end
+    check("cleanse filter bar: a quick point at a square (cleansing) doesn't bring it up", bar._alpha == 0, bar._alpha)
+    for _ = 1, 10 do Env.tick(.1) end
+    check("cleanse filter bar: resting on the squares brings it up", bar._alpha == 1, bar._alpha)
+    rawset(gridF, "IsMouseOver", nil)
+    for _ = 1, 8 do Env.tick(.1) end
+    rawset(bar, "IsMouseOver", function() return true end)
+    for _ = 1, 8 do Env.tick(.1) end
+    check("cleanse filter bar: full when pointing at the bar", bar._alpha == 1, bar._alpha)
+    rawset(bar, "IsMouseOver", nil)
+    _G.DaylightHealerAuraCleanseAnchor._shown = false
+    rawset(gridF, "IsMouseOver", function() return true end)
+    for _ = 1, 16 do Env.tick(.1) end
+    check("cleanse filter bar: shows with the handle hidden (locked)", bar._alpha == 1, bar._alpha)
+    rawset(gridF, "IsMouseOver", nil)
+    _G.DaylightHealerAuraCleanseAnchor._shown = true
+    gridF:SetAttribute("mode", "all")
+    Env.combat = true
+    sq1:SetAttribute("unit", "kept")
+    P.CleanseUpdate()
+    check("cleanse: left alone in a fight", sq1:GetAttribute("unit") == "kept")
+    Env.combat = false
+    -- A reload: SPELLS_CHANGED before the login finishes waits; arriving sets it up, and again a moment later.
+    IsLoggedIn = function() return false end
+    Env.fire("SPELLS_CHANGED")
+    check("cleanse: waits for the login", P.cleanseWhy == "waiting for the login", P.cleanseWhy)
+    IsLoggedIn = function() return true end
+    Env.fire("PLAYER_ENTERING_WORLD")
+    check("cleanse: set up on arriving", P.cleanseWhy == "set up: shows in a group", P.cleanseWhy)
+    P.cleanseWhy = nil
+    Env.runTimers()
+    check("cleanse: and once more a moment later", P.cleanseWhy == "set up: shows in a group", P.cleanseWhy)
+    IsLoggedIn = nil
+    Env.settings.cleanse = { enabled = false }
+    P.CleanseUpdate()
+    check("cleanse: debug says why it's hidden", P.cleanseWhy == "off in the settings", P.cleanseWhy)
+    check("cleanse: switched off, nothing shows", rawget(_G.DaylightHealerAuraCleanseGrid, "_driver") == nil)
+    Env.settings.cleanse = nil
+    IsPlayerSpell, C_Spell.GetSpellName = realKnown, realName
+    Env.raid, Env.group, Env.members = false, false, 0
 end
 
 realPrint(("%d passed, %d failed\n"):format(passed, failed))

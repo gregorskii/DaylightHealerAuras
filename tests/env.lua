@@ -80,6 +80,10 @@ local function region(kind)
         RegisterUnitEvent = function(self, e) self._events[e] = true end,
         UnregisterAllEvents = function(self) self._events = {} end,
         UnregisterEvent = function(self, e) self._events[e] = nil end,
+        SetAttribute = function(self, k, v) local a = rawget(self, "_attrs") or {}; rawset(self, "_attrs", a); a[k] = v end,
+        GetAttribute = function(self, k) local a = rawget(self, "_attrs"); return a and a[k] end,
+        SetFrameLevel = function(self, l) rawset(self, "_level", l) end,
+        GetFrameLevel = function(self) return rawget(self, "_level") or 1 end,
         GetParent = function(self) return self._parent end,
         SetParent = function(self, p) self._parent = p end,
     }

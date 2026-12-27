@@ -55,13 +55,31 @@ end
 
 -- An upright rung on an arc, like the columns' rungs: the plate art turned on its side, leaning
 -- with the curve (lean: how far its top sits right of its bottom, in pixels).
+-- A texture turned to any angle (the half ring and the stack): r in radians, counterclockwise.
+local function placeTurned(texture, w, h, r)
+    setLean(texture, 0)
+    texture:SetSize(w, h)
+    texture:SetTexCoord(0, 1, 0, 1)
+    if texture.SetRotation then pcall(texture.SetRotation, texture, r) end
+    texture.turned = r ~= 0 or nil
+end
+P.PlaceTurned = placeTurned
+local function unturn(texture)
+    if texture.turned then
+        pcall(texture.SetRotation, texture, 0)
+        texture.turned = nil
+    end
+end
+
 local function placeRung(texture, len, thick, widthFactor, heightFactor, lean)
+    unturn(texture)
     texture:SetSize(thick * heightFactor, len * widthFactor)
     texture:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0)
     setLean(texture, lean)
 end
 
 local function placeTexture(texture, w, h, widthFactor, heightFactor, tilt)
+    unturn(texture)
     setLean(texture, 0)
     texture:SetSize(w * widthFactor, h * heightFactor)
     local d = tilt / (2 * h * heightFactor)
@@ -71,12 +89,14 @@ end
 function Panel:Arrange(side)
     if self.side == side then return end
     self.side = side
+    if side == "path" then return self:ArrangePath() end
+    self.path = nil
     local arc = side == "bottom" or side == "top"
     local flip = side == "top" and -1 or 1   -- above the character the arc curves the other way
     local length = arc and (self.arcLength or ARC_LENGTH) or (self.colLength or LENGTH)
     local bow, arcBow = self.colBow or BOW, self.arcBow or ARC_BOW   -- outer rings curve more
     local style = P.Style()
-    local art, emptyArt, glowArt = self:UseArt(style)
+    local art, emptyArt, glowArt, headArt = self:UseArt(style)
     local COUNT = PlateCount(length)
     self:UsePlates(COUNT)
     local slot = length / COUNT
@@ -115,6 +135,7 @@ function Panel:Arrange(side)
             -- Above: the same arc upside down, over the character's head. Each rung stands across
             -- the curve and leans with it.
             local len, thick = P.PlateSize(slot, rung, style)
+            if P.MajorTick(i, COUNT, style) then len = len * 2 end
             local slope = flip * 4 * arcBow * u / length
             local lean = -slope * len
             x, y = (i - .5 - COUNT / 2) * slot, flip * arcBow * (u * u - .5)
@@ -126,6 +147,7 @@ function Panel:Arrange(side)
             end
         else
             local len, h = P.PlateSize(slot, rung, style)
+            if P.MajorTick(i, COUNT, style) then len = len * 2 end
             local w = style.dot and len or len * (.85 + .15 * curve)
             local tilt = dir * 4 * bow * u / length * w
             x, y = dir * bow * (curve - .5), (i - .5 - COUNT / 2) * slot
@@ -152,8 +174,26 @@ function Panel:Arrange(side)
         place(plate.core, 0)
         place(plate.rim, grow)
         place(plate.glow, 0, true)
+        -- The glowing end (Comet, Dial): a copy of every plate, bigger and brighter, in a window
+        -- that rides the fill's end, so only the last plate's shows.
+        if headArt then
+            local h = self.heads[i]
+            h:ClearAllPoints()
+            h:SetPoint("CENTER", self.body, "CENTER", x, y)
+            h:Show()
+            local hl, ht = P.PlateSize(slot, rung, style)
+            hl, ht = hl * headArt.len, (headArt.square and hl or ht) * headArt.thick
+            if arc then h:SetSize(ht, hl) else h:SetSize(hl, ht) end
+            h:SetTexCoord(0, 1, 0, 1)
+        end
+    end
+    if self.heads then
+        for i = #self.plates + 1, MAX_PLATES do self.heads[i]:Hide() end
+        self:AnchorHead(arc, slot)
     end
     self:ApplyFade()
+    self.sub:ClearAllPoints()
+    self.sub:SetPoint("TOP", self.label, "BOTTOM", 0, -1)
     -- The label at the piece's top or bottom end (Labels in the options), or hidden.
     self.label:ClearAllPoints()
     local atTop = self.labels == "top"
@@ -266,6 +306,99 @@ function Panels.FromColor(r, g, b)
     return made[key]
 end
 
+-- The half ring and the stack (Layout.lua): the plates where path says, each turned to its angle.
+-- path = { axis = "x" | "y", count, slot, w, h (the body), from, to (where the fill runs along the
+-- axis, from the body's middle), points = { { x, y, r } } (from the body's middle; r: the rung's
+-- angle), label = { x, y, anchor } }.
+function Panel:UsePath(path, rung, labels)
+    self.path, self.colWidth, self.labels = path, rung, labels
+    self.side = nil
+    self:Arrange("path")
+end
+
+function Panel:ArrangePath()
+    local path = self.path
+    local style = P.Style()
+    local art, emptyArt, glowArt, headArt = self:UseArt(style)
+    local n = path.count
+    self:UsePlates(n)
+    local slot = path.slot
+    self.slot = slot
+    local axisX = path.axis == "x"
+    local grow = style.rim and style.rim.grow or 1
+    local gs = style.glowSize or 1
+    local rung = self.colWidth or WIDTH
+    self.frame:SetSize(path.w + 2 * CLIP_MARGIN, path.h + 2 * CLIP_MARGIN)
+    self.body:SetSize(path.w, path.h)
+    self.level:ClearAllPoints()
+    self.level:SetOrientation(axisX and "HORIZONTAL" or "VERTICAL")
+    if axisX then
+        self.level:SetPoint("TOPLEFT", self.body, "TOP", path.from, 0)
+        self.level:SetPoint("BOTTOMRIGHT", self.body, "BOTTOM", path.to, 0)
+    else
+        self.level:SetPoint("BOTTOMLEFT", self.body, "LEFT", 0, path.from)
+        self.level:SetPoint("TOPRIGHT", self.body, "RIGHT", 0, path.to)
+    end
+    for i, plate in ipairs(self.plates) do
+        local pt = path.points[i]
+        local len, thick = P.PlateSize(slot, rung, style)
+        if P.MajorTick(i, n, style) then len = len * 2 end
+        plate:ClearAllPoints()
+        plate:SetPoint("CENTER", self.body, "CENTER", pt.x, pt.y)
+        plate:SetSize(len, len)
+        local function place(tex, g, glow, a)
+            a = a or art
+            if glow then placeTurned(tex, len * gs * glowArt.w, thick * gs * glowArt.h, pt.r)
+            else placeTurned(tex, (len + g) * a.w, (thick + g) * a.h, pt.r) end
+        end
+        local track = self.tracks[i]
+        track:ClearAllPoints()
+        track:SetPoint("CENTER", self.body, "CENTER", pt.x, pt.y)
+        place(track, 0, nil, emptyArt)
+        if self.predict then
+            for _, part in ipairs(self.predict) do
+                local t = part.tex[i]
+                t:ClearAllPoints()
+                t:SetPoint("CENTER", self.body, "CENTER", pt.x, pt.y)
+                place(t, 0)
+            end
+        end
+        place(plate.core, 0)
+        place(plate.rim, grow)
+        place(plate.glow, 0, true)
+        if headArt then
+            local h = self.heads[i]
+            h:ClearAllPoints()
+            h:SetPoint("CENTER", self.body, "CENTER", pt.x, pt.y)
+            local hl, ht = P.PlateSize(slot, rung, style)
+            placeTurned(h, hl * headArt.len, (headArt.square and hl or ht) * headArt.thick, pt.r)
+            h:Show()
+        end
+    end
+    if self.heads then
+        for i = n + 1, MAX_PLATES do self.heads[i]:Hide() end
+        self:AnchorHead(axisX, slot)
+    end
+    self:ApplyFade()
+    self.label:ClearAllPoints()
+    local at = path.label
+    self.label:SetPoint(at.anchor or "CENTER", self.body, "CENTER", at.x, at.y)
+    -- The second line (the tank's name, Drink): beside the number in a stack, where under it would
+    -- run into the next bar.
+    self.sub:ClearAllPoints()
+    if path.name and axisX then self.sub:SetPoint("LEFT", self.label, "RIGHT", 6, 0)
+    elseif path.name or path.subAbove then self.sub:SetPoint("BOTTOM", self.label, "TOP", 0, 1)
+    else self.sub:SetPoint("TOP", self.label, "BOTTOM", 0, -1) end
+    self.label:SetAlpha(self.labels == "off" and 0 or 1)
+    if self.predict then self:AnchorPredict(axisX, path.to - path.from) end
+    if self.clipped then
+        local level = self.clipped
+        self.clipped = nil
+        self:Clip(level)
+    end
+    self:Relight()
+end
+
 -- Its shape on the ring (Layout.lua works it out): length along the curve, how far it bows, where
 -- the label goes ("bottom", "top", "off") and how long its rungs are.
 function Panel:Geometry(length, bow, labels, rung)
@@ -302,12 +435,18 @@ function Panel:Ring(rank, arcLength, labels, bundled, colBowBase, arcBowBase, ru
 end
 
 -- palette: one of Panels.COLORS, or a name of one.
-function Panel:Paint(palette)
+-- force: this palette even on a Gradient (grey for unknown, the stunned tank's color).
+function Panel:Paint(palette, force)
     if type(palette) == "string" then palette = Panels.COLORS[palette] end
     palette = palette or Panels.COLORS.white
-    self.lastPalette = palette
+    self.lastPalette, self.lastForce = palette, force
+    if self.gradient and not force then return self:PaintGradient() end
     if self.palette == palette then return end
     self.palette = palette
+    if self.heads then
+        local c = palette[3]
+        for _, h in ipairs(self.heads) do h:SetVertexColor(c[1], c[2], c[3]) end
+    end
     for _, plate in ipairs(self.plates) do
         plate.core:SetVertexColor(unpack(P.PaleCore(palette[1])))
         plate.rim:SetVertexColor(unpack(palette[2]))
@@ -318,6 +457,24 @@ function Panel:Paint(palette)
     for _, t in ipairs(self.tracks) do t:SetVertexColor(r + (1 - r) * .3, g + (1 - g) * .3, b + (1 - b) * .3) end
     -- The label in a pale tint of the piece's color.
     local c = palette[1]
+    self.label:SetTextColor(.55 + .45 * c[1], .55 + .45 * c[2], .55 + .45 * c[3])
+end
+
+-- Gradient: each plate in the color for where it sits, low to high (self.gradient, from the piece).
+-- It needs no amount, so it shows the same where the game hides the number.
+function Panel:PaintGradient()
+    if self.palette == self.gradient then return end
+    self.palette = self.gradient
+    local n = #self.plates
+    for i, plate in ipairs(self.plates) do
+        local pal = P.GradientAt(self.gradient, (i - .5) / n)
+        plate.core:SetVertexColor(unpack(pal[1]))
+        plate.rim:SetVertexColor(unpack(pal[2]))
+        plate.glow:SetVertexColor(unpack(pal[3]))
+        local r, g, b = unpack(pal[2])
+        if self.tracks[i] then self.tracks[i]:SetVertexColor(r + (1 - r) * .3, g + (1 - g) * .3, b + (1 - b) * .3) end
+    end
+    local c = self.gradient[3][1]
     self.label:SetTextColor(.55 + .45 * c[1], .55 + .45 * c[2], .55 + .45 * c[3])
 end
 
@@ -355,6 +512,7 @@ end
 -- Color by a value the game hides: each part's color curve turns it into a color without Lua
 -- reading it. curves = { core, rim, glow }. Returns false when the game can't.
 function Panel:PaintValue(curves, value)
+    if self.gradient then self:PaintGradient(); return true end
     local colors = {}
     for i = 1, 3 do
         local ok, c = pcall(curves[i].Evaluate, curves[i], value)
@@ -397,26 +555,77 @@ end
 
 -- The Style's textures on every plate, empty plate and heal layer (once per change of Style).
 function Panel:UseArt(style)
-    local art, emptyArt, glowArt = P.StyleArt(style)
+    local art, emptyArt, glowArt, headArt = P.StyleArt(style)
     if self.artStyle ~= style then
         self.artStyle = style
         local rimAlpha = style.rim and style.rim.alpha or .55
+        local file = P.ArtFile(art)
         for _, plate in ipairs(self.allPlates) do
-            plate.core:SetTexture(P.MEDIA .. art.file)
-            plate.rim:SetTexture(P.MEDIA .. art.file)
+            plate.core:SetTexture(file)
+            plate.rim:SetTexture(file)
             plate.glow:SetTexture(P.MEDIA .. glowArt.file)
             plate.rimA, plate.gk = rimAlpha, style.glow
         end
-        for _, t in ipairs(self.allTracks) do t:SetTexture(P.MEDIA .. emptyArt.file) end
+        for _, t in ipairs(self.allTracks) do t:SetTexture(P.ArtFile(emptyArt)) end
         if self.predict then
             for _, part in ipairs(self.predict) do
-                for _, t in ipairs(part.tex) do t:SetTexture(P.MEDIA .. art.file) end
+                for _, t in ipairs(part.tex) do t:SetTexture(file) end
             end
         end
+        if headArt then
+            self:MakeHead()
+            for _, h in ipairs(self.heads) do
+                h:SetTexture(P.MEDIA .. headArt.file)
+                h:SetAlpha(headArt.alpha or 1)
+            end
+        end
+        if self.headClip then self.headClip:SetShown(headArt ~= nil and self.mode ~= nil) end
         self.palette = nil
-        if self.lastPalette then self:Paint(self.lastPalette) end
+        if self.lastPalette then self:Paint(self.lastPalette, self.lastForce) end
     end
-    return art, emptyArt, glowArt
+    return art, emptyArt, glowArt, headArt
+end
+
+-- The glowing end's window and its textures, made the first time a style has one.
+function Panel:MakeHead()
+    if self.heads then return end
+    self.headClip = CreateFrame("Frame", nil, self.body)
+    self.headClip:SetClipsChildren(true)
+    local level = self.clip:GetFrameLevel()
+    if type(level) == "number" then self.headClip:SetFrameLevel(level + 2) end
+    self.heads = {}
+    for i = 1, MAX_PLATES do
+        local h = self.headClip:CreateTexture(nil, "OVERLAY")
+        h:SetBlendMode("ADD")
+        self.heads[i] = h
+    end
+    self.headClip:Hide()
+end
+
+-- The window rides the fill's end: the game's own bar, so it follows a hidden amount too.
+function Panel:AnchorHead(arc, slot)
+    local c, fill = self.headClip, self.level:GetStatusBarTexture()
+    c:ClearAllPoints()
+    if arc then
+        c:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, CLIP_MARGIN)
+        c:SetPoint("BOTTOMLEFT", fill, "BOTTOMRIGHT", -1.5 * slot, -CLIP_MARGIN)
+    else
+        c:SetPoint("TOPRIGHT", fill, "TOPRIGHT", CLIP_MARGIN, 0)
+        c:SetPoint("BOTTOMLEFT", fill, "TOPLEFT", -CLIP_MARGIN, -1.5 * slot)
+    end
+end
+
+-- Show the glowing end for an amount (plain: on the same bar the plates' hidden amounts use).
+function Panel:ShowHead(amount, maximum)
+    if not self.headClip then return end
+    local on = self.artStyle and self.artStyle.head ~= nil
+    if on and amount ~= nil and maximum ~= nil then
+        on = pcall(self.level.SetMinMaxValues, self.level, 0, maximum) and pcall(self.level.SetValue, self.level, amount)
+        if on and P.Number(amount) then on = amount > 0 end
+    else
+        on = false
+    end
+    self.headClip:SetShown(on and true or false)
 end
 
 -- Fade (Layout): soft ends on every plate and empty plate; the tail on lit plates when the amount
@@ -506,8 +715,7 @@ local function clipToLevel(clip, body, level, arc)
         clip:SetPoint("BOTTOMRIGHT", level:GetStatusBarTexture(), "BOTTOMRIGHT", 0, -CLIP_MARGIN)
     else
         clip:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", -CLIP_MARGIN, -FILL_MARGIN)
-        clip:SetPoint("TOPLEFT", level:GetStatusBarTexture(), "TOPLEFT", -CLIP_MARGIN, 0)
-        clip:SetWidth(BODY_WIDTH + 2 * CLIP_MARGIN)
+        clip:SetPoint("TOPRIGHT", level:GetStatusBarTexture(), "TOPRIGHT", CLIP_MARGIN, 0)
     end
     clip:SetClipsChildren(true)
 end
@@ -559,7 +767,8 @@ function Panel:Clip(level)
     self.clipped = nil
     self.clip:ClearAllPoints()
     if level then
-        clipToLevel(self.clip, self.body, level, self.side == "bottom" or self.side == "top")
+        local axisX = self.side == "bottom" or self.side == "top" or (self.side == "path" and self.path and self.path.axis == "x")
+        clipToLevel(self.clip, self.body, level, axisX)
     else
         self.clip:SetAllPoints(self.body)
         self.clip:SetClipsChildren(false)
@@ -568,6 +777,7 @@ function Panel:Clip(level)
 end
 
 function Panel:Clear()
+    if self.headClip then self.headClip:Hide() end
     if self.predict then for _, part in ipairs(self.predict) do part.clip:Hide() end end
     self.trackFrame:Hide()
     self.sub:Hide()
@@ -626,6 +836,7 @@ function Panel:Public(amount, maximum, instant)
     end
     self.count = count
     self:ApplyFade(count)
+    self:ShowHead(amount, maximum)
     self:Text(count > 0 and self.format and self.format(amount, maximum) or nil)
 end
 
@@ -644,6 +855,7 @@ function Panel:Native(amount, maximum, text)
     end
     self.count = #self.plates
     if self.lit then self:ApplyFade(nil) end
+    self:ShowHead(amount, maximum)
     self:Text(text)
     return true
 end

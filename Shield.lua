@@ -761,22 +761,29 @@ end
 -- Lay a shield panel out where the settings say: the live one, or the options preview's (ctx).
 function P.Shield.Fit(holder, panel, ctx)
     local side = P.Get("shield.side") == "left" and "left" or "right"
-    local _, _, bundled, length, bow = P.Place(holder, "shield", ctx)
+    local _, _, bundled, length, bow, path = P.Place(holder, "shield", ctx)
     -- The same rungs, length and curve on the ring as any piece (HALO's column, sized to fit).
     local width = P.Rung(P.PositionOf("shield"), bundled, "shield")
     local key = P.StyleKey()
-    if panel.width ~= width or panel.bow ~= bow or panel.height ~= length or panel.styleKey ~= key then
-        panel.width, panel.bow, panel.height, panel.side, panel.styleKey = width, bow, length, nil, key
-    end
     panel.short = bundled   -- 1.2k in a bundle's legend
-    panel:Style(side, P.Get("shield.colors"))
-    local ringScale = 1
+    panel.gradient = P.GradientFor("shield")
     local labels = P.Labels()
     panel.label:SetAlpha((P.Get("shield.text") and labels ~= "off") and 1 or 0)
-    panel.label:ClearAllPoints()
-    local dir = side == "left" and -1 or 1
-    panel.label:SetPoint("TOP", panel.body, "BOTTOM", -dir * (panel.bow or 9) / 2, 0)
-    local size = (P.Get("shield.scale") or 1) * ringScale
+    if path then
+        -- The half ring or the stack: the plates where Layout.lua says (ShieldPanel:StylePath).
+        panel.width, panel.styleKey = width, key
+        panel:UsePath(path)
+        panel:Style("path", P.Get("shield.colors"))
+    else
+        if panel.width ~= width or panel.bow ~= bow or panel.height ~= length or panel.styleKey ~= key or panel.side == "path" then
+            panel.width, panel.bow, panel.height, panel.side, panel.styleKey = width, bow, length, nil, key
+        end
+        panel:Style(side, P.Get("shield.colors"))
+        panel.label:ClearAllPoints()
+        local dir = side == "left" and -1 or 1
+        panel.label:SetPoint("TOP", panel.body, "BOTTOM", -dir * (panel.bow or 9) / 2, 0)
+    end
+    local size = P.Get("shield.scale") or 1
     panel.frame:SetScale(size)
     panel:TrackAlpha(P.Get("layout.track") or .15)
     holder:SetSize(panel.frame:GetWidth() * size, panel.frame:GetHeight() * size)

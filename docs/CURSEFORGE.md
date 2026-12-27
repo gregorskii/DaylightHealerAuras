@@ -2,7 +2,7 @@
 
 **A healer's HUD around your character, in Daylight UI's look, and a coach that teaches you to heal better.** For WoW Forever.
 
-Everything a healer watches sits on one ring around your character: your shield, your threat, your mana and the tank's health. After every fight, a small coach tells you what to do better next time.
+Everything a healer watches sits on one ring around your character: your shield, your threat, your mana and the tank's health. Click a square to cleanse anyone in your group or raid. After every fight, Heal Stats shows how it went and the coach tells you what to do better next time.
 
 ## The ring
 
@@ -11,11 +11,24 @@ Everything a healer watches sits on one ring around your character: your shield,
 - **Threat** (left): how close you are to pulling a mob off the tank, on the mob you're closest to pulling. Safe, a warning (pulsing), then danger.
 - **Mana** (below): your mana, the **five-second rule** (dim while your regen is paused), and in a fight how long it lasts at your pace. Out of a fight under half mana it shows anyway, shading toward red with **Drink**; while you drink it refills with the time until full.
 
+- **Second tank** in raids: on its own piece, found by role, the raid's main tank mark, or who else is holding mobs.
+
 Every piece is plates on a true circle: the same size and spacing everywhere, as big as you like (**Ring size**), pieces sharing a side stacked as concentric rings or bundled into one shape. Each piece can sit on any side, have its own size, and show always, in a fight, in a group, or in dungeons and raids (the default). When you're not healing (your role, else your talents), you choose which pieces still show.
+
+**Not a ring?** A **Half ring** puts every piece side by side on one arc, and a **Stack** gives each a straight bar with its name and number, below, above or beside you. **In raids** can switch to another one, like a half ring above you so raid frames fit under you.
+
+## Cleanse squares
+
+A small square for each person in your group or raid, like a mini raid frame made for cleansing:
+
+- **Left-click or right-click** casts your cleanses on them (a priest's Dispel Magic and Abolish Disease; druids, paladins, shamans and mages get theirs). Nothing to set up.
+- Each square sits dim in the person's class color and **lights up** with the debuff's icon, a border in its color and **L** or **R** for the click that removes it. The game's own aura display does it, so it works mid-fight.
+- **Laid out like Daylight UI's raid frames:** squares per row, rows or columns first, growing any way, each raid group on its own row, in the same order as your party and raid frames.
+- **Filter bar:** All, Mine, Tanks, or any mix of groups 1 to 8 (All or Tanks in a party). It works mid-fight, and stays hidden until you want it.
 
 ## Make it yours
 
-- **Six styles:** Plates (short glowing rungs), Ribbon (one solid band), Pips (big round dots), Hairline (a thin glowing line), Neon (white-hot rungs in a halo) and Blocks (rounded segments).
+- **Twelve styles:** Plates (short glowing rungs), Ribbon (one solid band), Pips (big round dots), Hairline (a thin glowing line), Neon (white-hot rungs in a halo), Blocks (rounded segments), Daylight bar (your bar texture, bent round), Comet (a glowing head riding the fill), Gradient, Gauge outline, Dial (ticks and a needle) and Shards (slanted segments).
 - **Six color themes** for high, getting low and low on the tank's health, your threat and your mana: Daylight UI's own, Classic, Colorblind, Ember, Frost and Quiet.
 - **Fade along the bar:** a tail that brightens toward the fill's end, soft ends that feather off, or both.
 - **Daylight UI's own fade:** fade out of combat, in combat or until mouseover, as far and as late as you like, like the rest of your UI.
@@ -24,28 +37,31 @@ Every piece is plates on a true circle: the same size and spacing everywhere, as
 
 The healing your Renew (and group members' HoTs) still has to do, drawn on Daylight UI's health bars in its own color and pattern, apart from incoming heals.
 
-## The heal coach
+## Heal Stats and the coach
 
-When a fight ends it pops up, folded; click it for the details:
+After every fight, a small window, drawn more than written. Fold its two sections on their own:
 
-- **Healing per mana** for the fight, against **your usual**, and for every heal rank.
-- **Your healing mix:** direct, HoTs, group heals and shields.
-- **Where your mana went:** heals, shields, cleanses, buffs, damage.
-- **Cleanses:** how many, and how fast.
-- **How the fight went:** time casting, time your regen ran, casts pushed back, heals stopped, how low the tank got.
-- **Lessons**, most useful first, from your own numbers: a rank that heals far more per mana than another, a fight far less efficient than your usual (and where the mana went), regen that never got to run, casts pushed back, heals stopped, a tank that dropped too low. A lesson that comes back is marked *Again*, with the next one under it.
+- **Stats:** **healing per mana** big, against **your usual**, with a graph of your last fights; a
+  bar per heal (what landed, the overheal past it) with its per mana and casts; your **healing mix**
+  and **where your mana went** as stacked bars; **casting**, **regen** and how low the tank got.
+- **Coach:** the tips that would have saved you the most mana, from your own numbers: a smaller rank
+  of the same heal that would have done, a HoT overhealing, pushback on a lot of your heals, a fight
+  below your usual for its length, a tank that dropped too low. A clean fight says what went well.
+- **Dungeon tab:** in a dungeon or raid, the run so far; tap any fight's bar to see it as it ended.
+- **Run summary** when you leave: the whole run and your habits (the tips that came up most). Runs
+  survive reloads.
 
-It can stay up, pop up then go, or pop up then shrink to a slim bar between fights.
+It can pop up after fights, shrink to a slim bar between them, or stay on screen.
 
 ## And
 
 - **Rez list** after a wipe: who's waiting, released or already being rezzed. Click to target.
 - **Callouts** (off to start): tell your group when you drink, or run low on mana.
-- **Test frame:** the settings page's switch shows everything on screen with sample numbers, so you can design it out of a fight. The page has a live preview too.
+- **Test frame:** the settings page's switch shows everything on screen with sample numbers, so you can design it out of a fight. The page has a live preview too, with chips to switch between the ring and the cleanse squares.
 
 ## Settings
 
-`/dui` → **Plugins → Healer Auras**, or `/dui aura`: four tabs (Ring, Pieces, Coach, Group), with a Fine-tune card for each piece's size and place. Move it with `/dui unlock`, or line it up with Daylight UI's proc alerts. `/dui aura debug` and `/dui aura coach debug` print what the game tells the plugin, for bug reports.
+`/dui` → **Plugins → Healer Auras**, or `/dui aura`: four tabs (Ring, Pieces, Heal Stats + Coach, Group), with a Fine-tune card for each piece's size and place. Move it with `/dui unlock`, or line it up with Daylight UI's proc alerts. `/dui aura debug` and `/dui aura coach debug` print what the game tells the plugin, for bug reports.
 
 ## Notes
 

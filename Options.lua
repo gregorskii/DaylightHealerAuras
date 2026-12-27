@@ -34,13 +34,14 @@ function P.HotPredictionAppearance()
 end
 
 local function RefreshAll()
-    for _, part in ipairs({ P.Shield, P.Threat, P.Mana, P.Tank }) do
+    for _, part in ipairs({ P.Shield, P.Threat, P.Mana, P.Tank, P.Tank2 }) do
         local ok, err = pcall(part.Refresh)
         if not ok then P.Say("couldn't refresh: " .. tostring(err)) end
     end
     pcall(P.Anchor)
     pcall(P.ApplyAlpha)
     pcall(P.RezUpdate)
+    pcall(P.CleanseUpdate)
     pcall(P.CoachWindowUpdate)
     pcall(P.ArrangeLabels)
     pcall(P.UpdateLegend)
@@ -83,14 +84,17 @@ local function hotOff() return P.Get("hotPrediction") == false end
 local function off(key) return function(get) return not get(key) end end
 
 -- A piece's position: a column at either side, or an arc above or below.
+-- Rows that only mean something on the ring (Layout: Ring around you).
+local function notRing(get) return (get("layout.shape") or "ring") ~= "ring" end
+
 local SIDES = { left = "Left (column)", right = "Right (column)", above = "Above (arc)", below = "Below (arc)" }
 local SIDE_ORDER = { "left", "right", "above", "below" }
 
 -- Fine-tune: one card for the size and place of whichever piece is picked, instead of the same rows
 -- on every piece's card.
 P.defaults.tune = "shield"
-local TUNE_VALUES = { shield = "Shield", threat = "Threat", mana = "Mana", tank = "Tank" }
-local TUNE_ORDER = { "shield", "threat", "mana", "tank" }
+local TUNE_VALUES = { shield = "Shield", threat = "Threat", mana = "Mana", tank = "Tank", tank2 = "Second tank" }
+local TUNE_ORDER = { "shield", "threat", "mana", "tank", "tank2" }
 local function Tune(row, field, fallback)
     local function piece() return TUNE_VALUES[P.Get("tune")] and P.Get("tune") or "shield" end
     row.key = "tuneRow." .. field
@@ -112,7 +116,7 @@ end
 
 -- The heal coach in one choice: the window (with everything), a card or a chat line with the top
 -- lesson, or off. Saved as the two switches it always was.
-local COACH_VALUES = { window = "A window with the details", card = "A card with the top lesson", chat = "A line in chat", off = "Off" }
+local COACH_VALUES = { window = "The Heal Stats window", card = "A card with the top lesson", chat = "A line in chat", off = "Off" }
 local COACH_ORDER = { "window", "card", "chat", "off" }
 local function CoachMode()
     if P.Get("coachWidget.enabled") then return "window" end
@@ -189,8 +193,18 @@ DUI:RegisterModule(P.ID, {
             { label = "Ring", tab = "Ring", items = {
                 { type = "dropdown", key = "layout.show", label = "When it shows", values = P.SHOW_VALUES, order = P.SHOW_ORDER,
                   desc = "When the aura is on screen. Each piece can follow this or have its own (Pieces tab). /dui unlock always shows it." },
+                { type = "dropdown", key = "layout.shape", label = "Layout", values = P.SHAPE_VALUES, order = P.SHAPE_ORDER,
+                  desc = "Ring around you: each piece on its own side. Half ring: every piece side by side on one arc. Stack: a straight bar per piece, with its name and number. Order (Fine-tune) sets which comes first." },
+                { type = "dropdown", key = "layout.side", label = "Side", values = P.SHAPE_SIDES, order = P.SHAPE_SIDE_ORDER,
+                  desc = "Where the half ring or the stack sits around you.",
+                  hidden = function(get) return not notRing(get) end },
+                { type = "dropdown", key = "layout.raidShape", label = "In raids", values = P.RAID_SHAPE_VALUES, order = P.RAID_SHAPE_ORDER,
+                  desc = "A different layout while you're in a raid, like a half ring above you so raid frames can sit under you. It switches when you join or leave one." },
+                { type = "dropdown", key = "layout.raidSide", label = "Side in raids", values = P.SHAPE_SIDES, order = P.SHAPE_SIDE_ORDER,
+                  desc = "Where the half ring or the stack sits in a raid.",
+                  hidden = function(get) local r = get("layout.raidShape") return r ~= "half" and r ~= "stack" end },
                 { type = "slider", key = "layout.radius", label = "Ring size", min = 60, max = 300, step = 5, unit = "px",
-                  desc = "How far from your character the pieces sit: the ring they're all on." },
+                  desc = "How far from your character the pieces sit (and, for a stack, how long its bars are)." },
                 { type = "dropdown", key = "layout.anchor", label = "Line up with",
                   values = { own = "Its own spot (/dui unlock)", procs = "Daylight UI's proc alerts" }, order = { "own", "procs" },
                   desc = "Lined up with Daylight UI's proc alerts, the aura centers where they sit and moves with them.",
@@ -206,15 +220,18 @@ DUI:RegisterModule(P.ID, {
                 { type = "slider", key = "layout.plateSize", label = "Plate size", min = 8, max = 36, step = 1, unit = "px",
                   desc = "How thick every bar is, unless a piece has its own (Fine-tune)." },
                 { type = "slider", key = "layout.round", label = "Roundness", min = 0, max = 1, step = .05, unit = "%",
-                  desc = "0% keeps gentle curves; 100% bends each piece to the circle around your character." },
+                  desc = "0% keeps gentle curves; 100% bends each piece to the circle around your character." , hidden = notRing },
                 { type = "slider", key = "layout.track", label = "Empty plates", min = 0, max = .5, step = .05, unit = "%",
                   desc = "The empty part of each piece, drawn faintly so it reads as a whole. 0% hides it." },
                 { type = "dropdown", key = "layout.labels", label = "Numbers",
                   values = { inside = "In the piece", ["end"] = "At the end", off = "Off" }, order = { "inside", "end", "off" } },
                 { type = "dropdown", key = "layout.stack", label = "Pieces on one side",
-                  values = { rings = "Rings, nested", bundle = "Bundled into one shape" }, order = { "rings", "bundle" } },
+                  values = { rings = "Rings, nested", bundle = "Bundled into one shape" }, order = { "rings", "bundle" } , hidden = notRing },
+                { type = "slider", key = "layout.ringGap", label = "Space between rings", min = 30, max = 80, step = 2, unit = "px",
+                  desc = "How far apart pieces sharing a side sit, each ring further out (two tanks above you, shield and threat on one side).",
+                  hidden = function(get) return notRing(get) or get("layout.stack") == "bundle" end },
                 { type = "slider", key = "layout.laneGap", label = "Lane spacing", min = 12, max = 40, step = 1, unit = "px",
-                  hidden = function(get) return get("layout.stack") ~= "bundle" end },
+                  hidden = function(get) return notRing(get) or get("layout.stack") ~= "bundle" end },
             } },
             { label = "Opacity & fade", items = {
                 { type = "slider", key = "fade.opacity", label = "Opacity", min = .2, max = 1, step = .05, unit = "%",
@@ -232,7 +249,7 @@ DUI:RegisterModule(P.ID, {
             { label = "Shield", tab = "Pieces", switch = "shield.enabled", items = {
                 { type = "toggle", key = "shield.enabled", label = "Show your shield",
                   desc = "Your Power Word: Shield draining as it absorbs." },
-                { type = "dropdown", key = "shield.side", label = "Position", values = { left = "Left", right = "Right" },
+                { type = "dropdown", key = "shield.side", label = "Position", values = { left = "Left", right = "Right" , hidden = notRing },
                   order = { "left", "right" }, disabled = off("shield.enabled") },
                 { type = "dropdown", key = "shield.show", label = "When it shows",
                   values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("shield.enabled") },
@@ -249,7 +266,7 @@ DUI:RegisterModule(P.ID, {
             { label = "Threat", switch = "threat.enabled", items = {
                 { type = "toggle", key = "threat.enabled", label = "Show your threat",
                   desc = "How close you are to pulling a mob off the tank: safe, a warning, then danger." },
-                { type = "dropdown", key = "threat.side", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("threat.enabled") },
+                { type = "dropdown", key = "threat.side", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("threat.enabled") , hidden = notRing },
                 { type = "dropdown", key = "threat.show", label = "When it shows",
                   values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("threat.enabled") },
                 { type = "toggle", key = "offspec.threat", label = "Show when I'm not healing", disabled = off("threat.enabled") },
@@ -261,7 +278,7 @@ DUI:RegisterModule(P.ID, {
             { label = "Mana", switch = "mana.enabled", items = {
                 { type = "toggle", key = "mana.enabled", label = "Show your mana",
                   desc = "Your mana, the five-second rule, and in a fight how long it lasts." },
-                { type = "dropdown", key = "mana.position", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("mana.enabled") },
+                { type = "dropdown", key = "mana.position", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("mana.enabled") , hidden = notRing },
                 { type = "dropdown", key = "mana.show", label = "When it shows",
                   values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("mana.enabled") },
                 { type = "toggle", key = "offspec.mana", label = "Show when I'm not healing", disabled = off("mana.enabled") },
@@ -286,7 +303,7 @@ DUI:RegisterModule(P.ID, {
             { label = "Tank", switch = "tank.enabled", items = {
                 { type = "toggle", key = "tank.enabled", label = "Show the tank's health",
                   desc = "The tank's health on the ring: high, getting low under 50%, low under 25%." },
-                { type = "dropdown", key = "tank.position", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("tank.enabled") },
+                { type = "dropdown", key = "tank.position", label = "Position", values = SIDES, order = SIDE_ORDER, disabled = off("tank.enabled") , hidden = notRing },
                 { type = "dropdown", key = "tank.show", label = "When it shows",
                   values = SHOW_PIECE, order = SHOW_PIECE_ORDER, disabled = off("tank.enabled") },
                 { type = "toggle", key = "offspec.tank", label = "Show when I'm not healing", disabled = off("tank.enabled") },
@@ -303,6 +320,9 @@ DUI:RegisterModule(P.ID, {
                   desc = "The arc changes color and says STUNNED (or feared, asleep...) with the seconds left.", disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank.flash", label = "Flash when it drops fast", disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank.name", label = "Show the tank's name", disabled = off("tank.enabled") },
+                { type = "toggle", key = "tank2.enabled", label = "Second tank in raids",
+                  desc = "A raid's second tank on its own piece, just outside the first (or next to it in a half ring or stack): the next with the tank role or the raid's main tank mark, else whoever else is holding mobs. Nothing shows without one. Place it with Fine-tune > Second tank.",
+                  disabled = off("tank.enabled") },
             } },
             { label = "Fine-tune", items = {
                 { type = "dropdown", key = "tune", label = "Piece", values = TUNE_VALUES, order = TUNE_ORDER,
@@ -317,12 +337,12 @@ DUI:RegisterModule(P.ID, {
                   hidden = function() return not P.Get(P.Get("tune") .. ".plateOwn") end }, "plateSize", 18),
             } },
             -- Coach --------------------------------------------------------------------------
-            { label = "Heal coach", tab = "Coach", items = {
+            { label = "Heal Stats + Coach", tab = "Heal Stats + Coach", items = {
                 { type = "dropdown", key = "coachMode", label = "Heal coach", values = COACH_VALUES, order = COACH_ORDER,
                   desc = "After each fight: healing per mana against your usual, your healing mix, where your mana went, cleanses, and lessons from your own numbers. The window shows it all; a card or a chat line gives the top lesson.",
                   get = CoachMode, set = SetCoachMode, default = function() return "window" end },
                 { type = "dropdown", key = "coachWidget.show", label = "After fights",
-                  values = { after = "Pops up, then goes", collapse = "Pops up, then shrinks to a bar", always = "Always on screen" },
+                  values = { after = "Pops up after a fight (close it with its ×)", collapse = "Pops up, then shrinks to a bar", always = "Always on screen" },
                   order = { "after", "collapse", "always" }, hidden = function() return CoachMode() ~= "window" end },
                 { type = "dropdown", key = "coachWidget.where", label = "Where",
                   values = { instance = "In dungeons and raids", anywhere = "Anywhere" }, order = { "instance", "anywhere" },
@@ -337,6 +357,8 @@ DUI:RegisterModule(P.ID, {
                 { type = "slider", key = "coach.minOver", label = "Speak up from", min = 10, max = 60, step = 5, unit = "%",
                   desc = "How much a rank has to overheal before the coach suggests a cheaper one.",
                   hidden = function() return CoachMode() == "off" end },
+                { type = "toggle", key = "runSummary.enabled", label = "Run summary",
+                  desc = "When you leave a dungeon or raid after a few fights you healed: the whole run, drawn like the coach, with the tips that came up most. /dui aura run shows the last one again." },
                 { type = "text", label = "/dui aura coach prints the whole last fight." },
             } },
             -- Group --------------------------------------------------------------------------
@@ -346,6 +368,31 @@ DUI:RegisterModule(P.ID, {
                 { type = "dropdown", key = "rez.where", label = "Where",
                   values = { instance = "In dungeons and raids", anywhere = "Anywhere" }, order = { "instance", "anywhere" },
                   disabled = off("rez.enabled") },
+            } },
+            { label = "Cleanse", switch = "cleanse.enabled", items = {
+                { type = "toggle", key = "cleanse.enabled", label = "Cleanse squares",
+                  desc = "A square for each person in your group or raid. Left-click or right-click one to cast your cleanses on them (a priest's Dispel Magic and Abolish Disease). It lights up with the debuff and its color when they have something you can remove. Move it with /dui unlock." },
+                { type = "toggle", key = "offspec.cleanse", label = "Show when I'm not healing", disabled = off("cleanse.enabled") },
+                { type = "slider", key = "cleanse.size", label = "Square size", min = 12, max = 48, step = 1, unit = "px",
+                  disabled = off("cleanse.enabled") },
+                { type = "slider", key = "cleanse.perLine", label = "Squares per row", min = 1, max = 40, step = 1,
+                  desc = "How many squares in a row (or a column, when filling columns) before the next one starts.",
+                  disabled = off("cleanse.enabled") },
+                { type = "dropdown", key = "cleanse.fill", label = "Fill", values = { rows = "Rows first", columns = "Columns first" },
+                  order = { "rows", "columns" }, disabled = off("cleanse.enabled") },
+                { type = "dropdown", key = "cleanse.growX", label = "Grow sideways", values = { right = "To the right", left = "To the left" },
+                  order = { "right", "left" }, disabled = off("cleanse.enabled") },
+                { type = "dropdown", key = "cleanse.growY", label = "Grow up or down", values = { down = "Down", up = "Up" },
+                  order = { "down", "up" }, disabled = off("cleanse.enabled") },
+                { type = "toggle", key = "cleanse.groupBreak", label = "Each raid group on its own row",
+                  desc = "A new row (or column) for each group, with a little extra space between groups.",
+                  disabled = off("cleanse.enabled") },
+                { type = "toggle", key = "cleanse.classColors", label = "Class colors", desc = "The dim square in each person's class color.",
+                  disabled = off("cleanse.enabled") },
+                { type = "toggle", key = "cleanse.filters", label = "Filter bar",
+                  desc = "In a raid: All, Mine (your group), Tanks, or click group numbers to show just those groups. In a party: All or Tanks. Works in a fight. It stays hidden until you point at its spot, or rest on the squares for a moment (quick clicks to cleanse don't bring it up), and shows faintly while a filter is on.",
+                  disabled = off("cleanse.enabled") },
+                { type = "text", label = "Changes take effect between fights: the game keeps the squares as they are during one." },
             } },
             { label = "Callouts", items = {
                 { type = "toggle", key = "callouts.drinking", label = "Say when I drink",
@@ -405,15 +452,18 @@ local okCmd, cmd = pcall(api.RegisterCommand, "aura", function(rest)
     local word = (type(rest) == "string" and rest or ""):lower():match("^%s*(%S*)")
     if word == "coach" then
         P.Coach.Command((type(rest) == "string" and rest or ""):lower():match("^%s*%S+%s+(%S+)"))
+    elseif word == "run" then
+        P.RunSummaryCommand()
     elseif word == "debug" then
         P.Say(P.Shield.Debug())
         for _, line in ipairs(P.Threat.Debug()) do P.Say(line) end
         P.Say(P.Mana.Debug())
         P.Say(P.Tank.Debug())
+        P.Say("Cleanse squares: " .. tostring(P.cleanseWhy or "not set up yet"))
     elseif word == "" or word == "options" or word == "config" then
         pcall(P.API.OpenOptions, P.ID .. ".main")
     else
-        P.Say("/dui aura: open the settings. Also: debug (what the game tells the plugin), coach (the last fight's heal ranks), coach debug.")
+        P.Say("/dui aura: open the settings. Also: run (the last dungeon or raid's summary), debug (what the game tells the plugin), coach (the last fight's heal ranks), coach debug.")
     end
 end, "Healer Auras: settings (options, debug)")
 if not okCmd or cmd == false then P.Say("/dui aura is taken by another plugin; use the settings instead.") end

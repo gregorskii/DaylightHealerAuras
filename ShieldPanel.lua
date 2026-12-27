@@ -37,7 +37,10 @@ local function layer(plate, name, file)
     return tex
 end
 
+local clipToLevel   -- below: anchors a clip to a fill
+
 local function placeTexture(texture, w, h, widthFactor, heightFactor, tilt)
+    if texture.turned then pcall(texture.SetRotation, texture, 0); texture.turned = nil end   -- Healer Auras: back from the half ring
     texture:SetSize(w * widthFactor, h * heightFactor)
     local d = tilt / (2 * h * heightFactor)
     texture:SetTexCoord(0, -d, 0, 1 - d, 1, d, 1, 1 + d)
@@ -52,12 +55,16 @@ function Panel:Style(side, colors)
     self.palette = nil
     if self.side == side then return end
     self.side = side
+    -- Healer Auras: the half ring and the stack lay the plates where Layout.lua says.
+    if side == "path" then return self:StylePath() end
+    self.path = nil
+    self:SetAxis(false)
     local dir = side == "left" and -1 or 1
     local bow = self.bow or BOW   -- Healer Auras: rounder with Roundness
     -- Healer Auras: the column's length (Length, and the outer rings) and its fill bands.
     local height = self.height or HEIGHT
     local style = P.Style()
-    local art, emptyArt, glowArt = self:UseArt(style)
+    local art, emptyArt, glowArt, headArt = self:UseArt(style)
     local grow = style.rim and style.rim.grow or 1
     local gs = style.glowSize or 1
     local COUNT = PlateCount(height)
@@ -73,6 +80,7 @@ function Panel:Style(side, colors)
         local curve = 1 - u * u
         -- Healer Auras: a thin lane in a bundle, and the plate's shape from Style.
         local len, h = P.PlateSize(slot, self.width or WIDTH, style)
+        if P.MajorTick(i, COUNT, style) then len = len * 2 end
         local w = style.dot and len or len * (.85 + .15 * curve)
         local tilt = dir * 4 * bow * u / height * w
         plate:SetSize(w, h)
@@ -86,6 +94,22 @@ function Panel:Style(side, colors)
         placeTexture(plate.core, w, h, art.w, art.h, tilt)
         placeTexture(plate.rim, w + grow, h + grow, art.w, art.h, tilt)
         placeTexture(plate.glow, w * gs, h * gs, glowArt.w, glowArt.h, tilt)
+        -- Healer Auras: the glowing end (Comet, Dial), as in Panel.lua.
+        if headArt then
+            local hd = self.heads[i]
+            hd:ClearAllPoints()
+            hd:SetPoint("CENTER", self.body, "CENTER", dir * bow * (curve - .5), (i - .5 - COUNT / 2) * slot)
+            local hl = P.PlateSize(slot, self.width or WIDTH, style)
+            hd:SetSize(hl * headArt.len, (headArt.square and hl or h) * headArt.thick)
+            hd:Show()
+        end
+    end
+    if self.heads then
+        for i = COUNT + 1, MAX_PLATES do self.heads[i]:Hide() end
+        local c, fill = self.headClip, self.level:GetStatusBarTexture()
+        c:ClearAllPoints()
+        c:SetPoint("TOPRIGHT", fill, "TOPRIGHT", CLIP_MARGIN, 0)
+        c:SetPoint("BOTTOMLEFT", fill, "TOPLEFT", -CLIP_MARGIN, -1.5 * slot)
     end
     self:ApplyFade()
     self.label:ClearAllPoints()
@@ -96,8 +120,25 @@ end
 function Panel:Tint(weakened)
     self.weakened = weakened
     local palette = COLORS[self.colors[weakened and 2 or 1]]
+    -- Healer Auras: Gradient colors each plate by where it sits (weakened: the second color).
+    if self.gradient and not weakened then
+        if self.palette == self.gradient then return end
+        self.palette = self.gradient
+        local n = #self.plates
+        for i, plate in ipairs(self.plates) do
+            local pal = P.GradientAt(self.gradient, (i - .5) / n)
+            plate.core:SetVertexColor(unpack(pal[1]))
+            plate.rim:SetVertexColor(unpack(pal[2]))
+            plate.glow:SetVertexColor(unpack(pal[3]))
+        end
+        return
+    end
     if self.palette == palette then return end
     self.palette = palette
+    if self.heads then
+        local c = palette[3]
+        for _, hd in ipairs(self.heads) do hd:SetVertexColor(c[1], c[2], c[3]) end
+    end
     for _, plate in ipairs(self.plates) do
         plate.core:SetVertexColor(unpack(P.PaleCore(palette[1])))
         plate.rim:SetVertexColor(unpack(palette[2]))
@@ -131,6 +172,101 @@ function Panel:SetGap(n)
     end
 end
 
+-- Healer Auras: which way the fill runs, up (a column) or to the right (a half ring or stack below
+-- or above): the fill, the first plate's own fill and their clips follow.
+function Panel:SetAxis(axisX)
+    axisX = axisX and true or false
+    if self.axisX == axisX then return end
+    self.axisX = axisX
+    local orient = axisX and "HORIZONTAL" or "VERTICAL"
+    self.level:SetOrientation(orient)
+    self.presence:SetOrientation(orient)
+    self.presence:ClearAllPoints()
+    if axisX then
+        self.presence:SetPoint("TOPLEFT", self.body, "TOPLEFT", -FILL_MARGIN, 0)
+        self.presence:SetPoint("BOTTOMRIGHT", self.body, "BOTTOMRIGHT", FILL_MARGIN, 0)
+    else
+        self.presence:SetPoint("BOTTOMLEFT", self.body, "BOTTOMLEFT", 0, -FILL_MARGIN)
+        self.presence:SetPoint("TOPRIGHT", self.body, "TOPRIGHT", 0, FILL_MARGIN)
+    end
+    self.firstClip:ClearAllPoints()
+    clipToLevel(self.firstClip, self.body, self.presence, axisX)
+    if self.clipped then
+        local level = self.clipped
+        self.clipped = nil
+        self:Clip(level)
+    end
+end
+
+function Panel:UsePath(path)
+    self.path = path
+    self.side = nil
+end
+
+-- The half ring and the stack: see Panel:ArrangePath in Panel.lua (path's fields are the same).
+function Panel:StylePath()
+    local path = self.path
+    local axisX = path.axis == "x"
+    self:SetAxis(axisX)
+    local style = P.Style()
+    local art, emptyArt, glowArt, headArt = self:UseArt(style)
+    local grow = style.rim and style.rim.grow or 1
+    local gs = style.glowSize or 1
+    local n = path.count
+    self:UsePlates(n)
+    local slot = path.slot
+    self.body:SetSize(path.w, path.h)
+    self.frame:SetSize(path.w + 2 * CLIP_MARGIN, path.h + 2 * CLIP_MARGIN)
+    self.level:ClearAllPoints()
+    if axisX then
+        self.level:SetPoint("TOPLEFT", self.body, "TOP", path.from, 0)
+        self.level:SetPoint("BOTTOMRIGHT", self.body, "BOTTOM", path.to, 0)
+    else
+        self.level:SetPoint("BOTTOMLEFT", self.body, "LEFT", 0, path.from)
+        self.level:SetPoint("TOPRIGHT", self.body, "RIGHT", 0, path.to)
+    end
+    local turn = P.PlaceTurned
+    for i, plate in ipairs(self.plates) do
+        local pt = path.points[i]
+        local len, thick = P.PlateSize(slot, self.width or WIDTH, style)
+        if P.MajorTick(i, n, style) then len = len * 2 end
+        plate:ClearAllPoints()
+        plate:SetPoint("CENTER", self.body, "CENTER", pt.x, pt.y)
+        plate:SetSize(len, len)
+        local track = self.tracks[i]
+        track:ClearAllPoints()
+        track:SetPoint("CENTER", self.body, "CENTER", pt.x, pt.y)
+        turn(track, len * emptyArt.w, thick * emptyArt.h, pt.r)
+        turn(plate.core, len * art.w, thick * art.h, pt.r)
+        turn(plate.rim, (len + grow) * art.w, (thick + grow) * art.h, pt.r)
+        turn(plate.glow, len * gs * glowArt.w, thick * gs * glowArt.h, pt.r)
+        if headArt then
+            local hd = self.heads[i]
+            hd:ClearAllPoints()
+            hd:SetPoint("CENTER", self.body, "CENTER", pt.x, pt.y)
+            local hl = P.PlateSize(slot, self.width or WIDTH, style)
+            turn(hd, hl * headArt.len, (headArt.square and hl or thick) * headArt.thick, pt.r)
+            hd:Show()
+        end
+    end
+    if self.heads then
+        for i = n + 1, MAX_PLATES do self.heads[i]:Hide() end
+        local c, fill = self.headClip, self.level:GetStatusBarTexture()
+        c:ClearAllPoints()
+        if axisX then
+            c:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, CLIP_MARGIN)
+            c:SetPoint("BOTTOMLEFT", fill, "BOTTOMRIGHT", -1.5 * slot, -CLIP_MARGIN)
+        else
+            c:SetPoint("TOPRIGHT", fill, "TOPRIGHT", CLIP_MARGIN, 0)
+            c:SetPoint("BOTTOMLEFT", fill, "TOPLEFT", -CLIP_MARGIN, -1.5 * slot)
+        end
+    end
+    self:ApplyFade()
+    self.label:ClearAllPoints()
+    self.label:SetPoint(path.label.anchor or "CENTER", self.body, "CENTER", path.label.x, path.label.y)
+    self:Relight()
+end
+
 -- Healer Auras: how faint the empty plates are (0 hides them).
 function Panel:TrackAlpha(alpha)
     self.trackA = alpha
@@ -146,21 +282,52 @@ end
 
 -- Healer Auras: the Style's textures (Style.lua), once per change of Style.
 function Panel:UseArt(style)
-    local art, emptyArt, glowArt = P.StyleArt(style)
+    local art, emptyArt, glowArt, headArt = P.StyleArt(style)
     if self.artStyle ~= style then
         self.artStyle = style
         local rimAlpha = style.rim and style.rim.alpha or .55
+        local file = P.ArtFile(art)
         for _, plate in ipairs(self.allPlates) do
-            plate.core:SetTexture(P.MEDIA .. art.file)
-            plate.rim:SetTexture(P.MEDIA .. art.file)
+            plate.core:SetTexture(file)
+            plate.rim:SetTexture(file)
             plate.glow:SetTexture(P.MEDIA .. glowArt.file)
             plate.rimA, plate.gk = rimAlpha, style.glow
         end
-        for _, t in ipairs(self.allTracks) do t:SetTexture(P.MEDIA .. emptyArt.file) end
+        for _, t in ipairs(self.allTracks) do t:SetTexture(P.ArtFile(emptyArt)) end
+        if headArt and not self.heads then
+            self.headClip = CreateFrame("Frame", nil, self.body)
+            self.headClip:SetClipsChildren(true)
+            local lv = self.clip:GetFrameLevel()
+            if type(lv) == "number" then self.headClip:SetFrameLevel(lv + 2) end
+            self.heads = {}
+            for i = 1, MAX_PLATES do
+                local hd = self.headClip:CreateTexture(nil, "OVERLAY")
+                hd:SetBlendMode("ADD")
+                self.heads[i] = hd
+            end
+            self.headClip:Hide()
+        end
+        if self.heads then
+            for _, hd in ipairs(self.heads) do
+                if headArt then hd:SetTexture(P.MEDIA .. headArt.file); hd:SetAlpha(headArt.alpha or 1) end
+            end
+            if not headArt then self.headClip:Hide() end
+        end
         self.palette = nil
         if self.colors and self.tracks then self:Tint(self.weakened) end
     end
-    return art, emptyArt, glowArt
+    return art, emptyArt, glowArt, headArt
+end
+
+-- Healer Auras: the glowing end rides the fill's end (Comet, Dial).
+function Panel:ShowHead(amount, maximum)
+    if not self.headClip then return end
+    local on = self.artStyle and self.artStyle.head ~= nil and amount ~= nil and maximum ~= nil
+    if on then
+        on = pcall(self.level.SetMinMaxValues, self.level, 0, maximum) and pcall(self.level.SetValue, self.level, amount)
+        if on and P.Number(amount) then on = amount > 0 end
+    end
+    self.headClip:SetShown(on and true or false)
 end
 
 -- Healer Auras: Fade (Layout), soft ends on every plate, the tail on lit plates of a plain amount.
@@ -265,11 +432,16 @@ local function makeLevel(parent, bottom, top)
     return level
 end
 
-local function clipToLevel(clip, body, level)
+-- axisX (Healer Auras): a piece that fills left to right (the half ring or stack, below or above).
+clipToLevel = function(clip, body, level, axisX)
     -- Anchor to the fill before assigning a protected value. Lua never reads its height.
-    clip:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", -CLIP_MARGIN, -FILL_MARGIN)
-    clip:SetPoint("TOPLEFT", level:GetStatusBarTexture(), "TOPLEFT", -CLIP_MARGIN, 0)
-    clip:SetWidth(BODY_WIDTH + 2 * CLIP_MARGIN)
+    if axisX then
+        clip:SetPoint("TOPLEFT", body, "TOPLEFT", -FILL_MARGIN, CLIP_MARGIN)
+        clip:SetPoint("BOTTOMRIGHT", level:GetStatusBarTexture(), "BOTTOMRIGHT", 0, -CLIP_MARGIN)
+    else
+        clip:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", -CLIP_MARGIN, -FILL_MARGIN)
+        clip:SetPoint("TOPRIGHT", level:GetStatusBarTexture(), "TOPRIGHT", CLIP_MARGIN, 0)
+    end
     clip:SetClipsChildren(true)
 end
 
@@ -318,7 +490,7 @@ function Panel:Clip(level)
     self.clipped = nil
     self.clip:ClearAllPoints()
     if level then
-        clipToLevel(self.clip, self.body, level)
+        clipToLevel(self.clip, self.body, level, self.axisX)
     else
         self.clip:SetAllPoints(self.body)
         self.clip:SetClipsChildren(false)
@@ -327,6 +499,7 @@ function Panel:Clip(level)
 end
 
 function Panel:Clear()
+    if self.headClip then self.headClip:Hide() end
     self.trackFrame:Hide()
     self.body:SetScript("OnUpdate", nil)
     self.body:SetAlpha(1)
@@ -404,6 +577,7 @@ function Panel:Public(amount, maximum, weakened, estimated, instant)
     end
     self.count = count
     self:ApplyFade(count)
+    self:ShowHead(amount, maximum)
     showAmount(self, count > 0 and amount or nil)
 end
 
@@ -452,6 +626,7 @@ function Panel:Native(amount, maximum, weakened, changed, observedMaximum, initi
     end
     self.count = #self.plates
     if self.lit then self:ApplyFade(nil) end
+    if self.headClip then self.headClip:SetShown(self.artStyle and self.artStyle.head ~= nil and self.clipped == self.level) end
     -- With opaque amounts an update can be either a gain or a hit. Flash the
     -- remaining artwork briefly without guessing which plate was struck.
     if alreadyShown and changed and DaylightUI.Motion.On() then

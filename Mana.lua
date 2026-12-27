@@ -375,9 +375,9 @@ end
 
 -- Lay a mana panel out where the settings say: the live one, or the options preview's (ctx).
 function P.Mana.Fit(h, p, ctx)
-    local position, _, bundled, length, bow = P.Place(h, "mana", ctx)
-    p:Arrange(P.Shape(position))
-    p:Geometry(length, bow, P.PanelLabels(position), P.Rung(position, bundled, "mana"))
+    p.gradient = P.GradientFor("mana")
+    local position, _, bundled, length, bow, path = P.Place(h, "mana", ctx)
+    P.FitPanel(p, "mana", position, bundled, length, bow, path)
     local size = P.Get("mana.scale") or 1
     p.frame:SetScale(size)
     p:TrackAlpha(P.Get("layout.track") or .15)

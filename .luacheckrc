@@ -10,10 +10,10 @@ files["tests/"] = { std = "+lua51c", globals = { "*" }, ignore = { "1", "2", "4"
 files["Shield.lua"] = { ignore = { "421", "431" } }
 
 -- What the add-on defines: the /aurahot command.
-globals = { "SLASH_DAYLIGHTHEALERAURAHOT1", "SlashCmdList" }
+globals = { "DaylightHealerAurasRunDB", "SLASH_DAYLIGHTHEALERAURAHOT1", "SlashCmdList" }
 
 -- What it reads: the WoW client and Daylight UI.
-read_globals = {
+read_globals = { "GetPartyAssignment", "time", "GetInstanceInfo", "GameTooltip", "IsLoggedIn", "RegisterStateDriver", "UnregisterStateDriver", "GetRaidRosterInfo", "GetNumSubgroupMembers",
 	"DaylightUI", "Enum", "C_UnitAuras", "C_Timer", "C_Secrets", "C_CombatText", "C_EventUtils", "C_StringUtil",
 	"CreateFrame", "GetTime", "UIParent", "issecretvalue", "issecrettable", "canaccesstable",
 	"IsModifiedClick", "UnitFullName", "UnitName", "GetUnitName", "UnitIsUnit", "UnitIsDeadOrGhost", "UnitGetTotalAbsorbs",

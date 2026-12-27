@@ -25,3 +25,9 @@ magick -size 64x64 radial-gradient:white-none -depth 8 PNG32:media/glow-dot.png
 # a plate drawn at 2x by 4x.
 magick -size 128x64 xc:none -fill white -draw "roundrectangle 32,24 96,40 8,8" -blur 0x9 -depth 8 PNG32:media/glow-soft.png
 echo "plates: segment.png outline-segment.png glow-dot.png glow-soft.png"
+# Rails: Gauge outline's empty plates, the two ends of each rung only (the band's edges), so laid end to end they draw
+# the piece's outline.
+magick -size 64x64 xc:none -fill white -draw "rectangle 0,0 7,63" -draw "rectangle 56,0 63,63" -depth 8 PNG32:media/rails.png
+# Shard: a slanted segment, like Daylight UI's slanted bar ends.
+magick -size 256x256 xc:none -fill white -draw "polygon 64,0 256,0 192,255 0,255" -resize 64x64 -depth 8 PNG32:media/shard.png
+echo "plates: rails.png shard.png"

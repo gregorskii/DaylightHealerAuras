@@ -1,5 +1,72 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.3.1-alpha] - 2026-12-26
+
+- **Heal Stats** (was the heal coach window), drawn instead of written: healing per mana big, with a
+  graph of your last fights against your usual; a bar per heal (what landed, scaled to your
+  biggest, the overheal past it when the game reports it) with its per mana and casts, and a key
+  saying which is which; your healing mix and where your mana went as stacked bars; casting, regen
+  and the tank's lowest point as meters. Two sections fold on their own, **Stats** and **Coach** (the
+  tips, up to three opened), so it shows either or both. Anything the game didn't report takes no
+  room. A **×** closes it until the next fight; its title only folds and opens it, and the pop-up
+  stays until you close it.
+- **Better tips:** ranked by how much mana each would have saved, so the top one matters most. Rank
+  tips compare only one spell's ranks (Greater Heal 1 against Greater Heal 4), never different
+  spells or a shield, and where the game doesn't report overheal (which flatters big ranks) only
+  when the smaller rank wins anyway. Pushback and stopped heals count as a share of the heals you
+  started; "below your usual" is against fights of a similar length; the regen tip speaks only when
+  you overhealed; and a fight with nothing to change says what went well.
+- **Healing per mana counts the mana you spent healing** (heals and shields): cleansing, buffing and
+  damage are the job too, and the Mana bar still shows their share.
+- **Dungeon tab:** in a dungeon or raid, tap **Dungeon** (or **Raid**) next to "last fight" for the run
+  so far, with your habits as the tips; tap a fight's bar in its graph for that fight as it ended.
+- **Run summary:** when you leave a dungeon or raid after a few fights you healed, the whole run, with
+  a bar per fight and your habits (the tips that came up most, and in how many fights). `/dui aura
+  run` shows the last one again. Runs are saved like Details saves its fights, so they survive
+  reloads, disconnects and restarts (back in the same dungeon within 30 minutes, it carries on).
+- **Prayer of Mending, heals a cast:** about how many times each cast healed, from its healing, what
+  one heal does and your casts (the game counts no bounces). Its casts now count (the meter files
+  its healing under another id than the cast's); the same for Holy Nova.
+- **Heal icons mid-fight** instead of question marks: the game still draws them while it hides
+  which heal is which.
+- **Fixed: "cleanse squares: calling 'SetText' on bad self"** after the first setup.
+- **Fixed:** with Heal Stats always on screen, fights didn't count toward your usual per mana.
+
+## [0.3.0-alpha] - 2026-12-26
+
+- **Cleanse squares** (Group tab): a small square for each person in your group or raid. Left-click or
+  right-click one to cast your cleanses on that person (a priest's Dispel Magic and Abolish Disease;
+  druids, paladins, shamans and mages get theirs). A square sits dim in the person's class color and
+  lights up with the debuff's icon, a border in its color and an L or R for the click that removes
+  it. The game's own aura display does the lighting, so it works in a fight. Lay it out like
+  Daylight UI's raid frames: squares per row, rows or columns first, growing right or left and down
+  or up, each raid group on its own row. The squares come in the same order as Daylight UI's party
+  and raid frames (Sort frames by: group, group then role, role, class or name). A **filter bar**
+  picks who shows (in a raid All, Mine, Tanks, or any mix of groups 1 to 8; in a party All or
+  Tanks), and works mid-fight. It stays hidden until you point at its spot or rest on the squares
+  for a moment (quick clicks to cleanse don't bring it up), and shows faintly while a filter is on.
+  Move it with `/dui unlock`, where samples show.
+- **Layout** (Ring tab): besides the ring, a **Half ring** (every piece side by side on one arc) or a
+  **Stack** (a straight bar per piece, with its name and number), below, above, left or right of you.
+  Order (Fine-tune) sets which piece comes first.
+- **In raids** (Ring tab): another layout while you're in a raid, like a half ring above you so raid
+  frames can sit under you. It switches when you join or leave one; "Same as Layout" to start.
+- **Six more styles**, after Daylight UI's own bars: **Daylight bar** (your bar texture, bent round),
+  **Comet** (a fine line with a glowing head riding the fill's end), **Gradient** (each plate in the
+  color for where it sits, low to high), **Gauge outline** (the outline always drawn, the fill
+  inside), **Dial** (ticks, a long one each quarter, and a needle at the fill's end) and **Shards**
+  (slanted segments). The glowing ends follow the game's own bar, so they work where the number is
+  hidden too.
+- **Second tank in raids** (on to start): a raid's second tank on its own piece, found by the tank
+  role, the raid's main tank mark, or who else is holding mobs. It takes no place without one. The
+  first tank is now also found by the main tank mark.
+- **Space between rings** (Look): how far apart pieces sharing a side sit; a little wider to start (50 px, was 40).
+- **Preview by piece:** chips at the top right of the settings preview switch between the **Ring**
+  and the **Cleanse** squares (a full raid at real size, a few lit with sample debuffs, and the
+  filter bar), so each can be set up without moving the settings window to see the real one.
+
 ## [0.2.0-alpha] - 2026-12-24
 
 - **Settings in four tabs** (Ring, Pieces, Coach, Group), with rows that only matter for another choice

@@ -4,6 +4,7 @@
 ## Author: gregorskii
 ## Version: @project-version@
 ## Dependencies: DaylightUI
+## SavedVariablesPerCharacter: DaylightHealerAurasRunDB
 ## OptionalDeps: DaylightUI_UnitFrames, DaylightUI_Nameplates, DaylightUI_Procs
 ## IconTexture: Interface\AddOns\DaylightHealerAuras\media\icon.png
 ## X-License: GPL-3.0-only
@@ -26,7 +27,9 @@ HotPredictionSharing.lua
 HotPredictionDisplay.lua
 Callouts.lua
 Rez.lua
+Cleanse.lua
 Coach.lua
 CoachWidget.lua
+RunSummary.lua
 Preview.lua
 Options.lua

@@ -19,6 +19,11 @@ local ART = {
     outlineSquare = { file = "outline-square.png", w = 1, h = 1 },
     outlinePlate = { file = "outline-plate.png", w = 1, h = 1 },
     segment = { file = "segment.png", w = 1, h = 1 },
+    shard = { file = "shard.png", w = 1, h = 1 },
+    -- Gauge outline's empty plates: wider than the fill, so the outline sits around it.
+    rails = { file = "rails.png", w = 1.5, h = 1 },
+    -- Daylight bar: the player's own bar texture from Daylight UI (P.DaylightBarFile).
+    daybar = { file = "square.png", w = 1, h = 1, daylight = true },
     outlineSegment = { file = "outline-segment.png", w = 1, h = 1 },
 }
 -- Glows, sized against the plate: the bar glow (Plates), a round halo (Pips) and a soft one that
@@ -27,6 +32,11 @@ local GLOW = {
     bar = { file = "glow.png", w = 128 / 96, h = 64 / 12 },
     dot = { file = "glow-dot.png", w = 2.6, h = 2.6 },
     soft = { file = "glow-soft.png", w = 2, h = 4 },
+}
+-- The glowing end of Comet and Dial (head): a halo for Comet, a long bright tick for Dial's needle.
+local HEAD = {
+    comet = { file = "glow-dot.png", len = 2.2, thick = 2.2, square = true, alpha = .95 },
+    needle = { file = "square.png", len = 2.4, thick = 1.6, alpha = 1 },
 }
 
 -- Each one reads differently at a glance: shape (rung, bar, dot, segment), thickness, and light.
@@ -45,11 +55,25 @@ local STYLES = {
                  rim = { grow = 2, alpha = 1 }, empty = "outlinePlate" },
     -- Flat chunky segments with rounded corners, almost touching; empty ones as outlines.
     blocks   = { spacing = 16, thick = .82,  rung = 1,   art = "segment", glow = 0,  rim = FLAT, empty = "outlineSegment" },
+    -- Daylight UI's bar bent round: overlapping slices of your bar texture, one smooth band.
+    daylight = { spacing = 5,  thick = 1.25, rung = .8,  art = "daybar", glow = 0,   rim = FLAT, pale = false },
+    -- A fine line with a glowing head riding the fill's end (it follows the game's own bar, so it
+    -- works where the number is hidden too).
+    comet    = { spacing = 4,  thick = 1.15, rung = .18, min = 2, art = "square", glow = 1, glowArt = "soft", rim = FLAT, head = "comet" },
+    -- Plates colored by where they sit, low to high: length and color say the same thing.
+    gradient = { spacing = 9,  thick = .5,   rung = 1,   art = "plate",  glow = 1,   cap = 6, gradient = true },
+    -- The piece's outline always drawn, the fill a narrower band inside it.
+    capsule  = { spacing = 5,  thick = 1.2,  rung = .6,  art = "square", glow = 0,   rim = FLAT, empty = "rails" },
+    -- Fine ticks, a long one at each quarter, and a needle at the fill's end.
+    dial     = { spacing = 6,  thick = .3,   rung = .5,  art = "square", glow = .6,  glowArt = "soft", rim = FLAT, majors = 4, head = "needle" },
+    -- Slanted segments, like Daylight UI's slanted bar ends.
+    shards   = { spacing = 11, thick = .65,  rung = 1,   art = "shard",  glow = .5,  glowArt = "soft", rim = FLAT },
 }
 for id, s in pairs(STYLES) do s.id = id end
 
-P.STYLE_VALUES = { plates = "Plates", ribbon = "Ribbon", pips = "Pips", hairline = "Hairline", neon = "Neon", blocks = "Blocks" }
-P.STYLE_ORDER = { "plates", "ribbon", "pips", "hairline", "neon", "blocks" }
+P.STYLE_VALUES = { plates = "Plates", ribbon = "Ribbon", pips = "Pips", hairline = "Hairline", neon = "Neon", blocks = "Blocks",
+    daylight = "Daylight bar", comet = "Comet", gradient = "Gradient", capsule = "Gauge outline", dial = "Dial", shards = "Shards" }
+P.STYLE_ORDER = { "plates", "daylight", "ribbon", "gradient", "pips", "hairline", "comet", "neon", "dial", "capsule", "blocks", "shards" }
 P.FADE_VALUES = { none = "None", tail = "Tail", ends = "Soft ends", both = "Tail and soft ends" }
 P.FADE_ORDER = { "none", "tail", "ends", "both" }
 
@@ -57,9 +81,62 @@ function P.Style()
     return STYLES[P.Get("layout.style")] or STYLES.plates
 end
 
+-- The player's bar texture in Daylight UI, read off one of its own bars (nil if it can't say).
+local dayBar
+function P.DaylightBarFile()
+    if dayBar == nil then
+        dayBar = false
+        local ok, bar = pcall(P.API.ProgressBar, UIParent, 8)
+        if ok and bar and bar.GetStatusBarTexture then
+            bar:Hide()
+            local tex = bar:GetStatusBarTexture()
+            local okFile, file = pcall(tex.GetTexture, tex)
+            if okFile and (type(file) == "string" or type(file) == "number") then dayBar = file end
+        end
+    end
+    return dayBar or nil
+end
+
+-- The textures for a style: plates, empty plates, glow, and its glowing end (or nil).
+-- A file is a name in media, or (Daylight bar) the game's own path or file ID.
 function P.StyleArt(style)
     local art = ART[style.art] or ART.plate
-    return art, ART[style.empty] or art, GLOW[style.glowArt] or GLOW.bar
+    return art, ART[style.empty] or art, GLOW[style.glowArt] or GLOW.bar, HEAD[style.head]
+end
+function P.ArtFile(art)
+    if art.daylight then return P.DaylightBarFile() or (P.MEDIA .. "square.png") end
+    return P.MEDIA .. art.file
+end
+
+-- Dial's long ticks: the plates nearest each quarter (and both ends).
+function P.MajorTick(i, n, style)
+    local m = style.majors
+    if not m then return false end
+    for k = 0, m do
+        if i == math.floor(k * (n - 1) / m + .5) + 1 then return true end
+    end
+    return false
+end
+
+-- Gradient: the low, middle and high palettes for a piece, from the color theme.
+local GRADIENTS = { tank = { "bad", "warn", "good" }, tank2 = { "bad", "warn", "good" }, threat = { "good", "warn", "bad" },
+    mana = { "bad", "warn", "mana" }, shield = { "weak", "shield", "shield" } }
+function P.GradientFor(piece)
+    if not P.Style().gradient then return nil end
+    local roles = GRADIENTS[piece]
+    if not roles then return nil end
+    return { P.ThemeColor(roles[1]), P.ThemeColor(roles[2]), P.ThemeColor(roles[3]) }
+end
+-- The palette at t (0 to 1) along a gradient.
+function P.GradientAt(g, t)
+    local a, b, u
+    if t < .5 then a, b, u = g[1], g[2], t / .5 else a, b, u = g[2], g[3], (t - .5) / .5 end
+    local out = {}
+    for layer = 1, 3 do
+        local x, y = a[layer], b[layer]
+        out[layer] = { x[1] + (y[1] - x[1]) * u, x[2] + (y[2] - x[2]) * u, x[3] + (y[3] - x[3]) * u }
+    end
+    return out
 end
 
 -- A key that changes whenever the plates must be laid out again.

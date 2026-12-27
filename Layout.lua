@@ -9,7 +9,7 @@ local api = P.API.For(P.ID)
 -- First-time defaults: where a healer needs it (dungeons and raids), dimmed between pulls.
 -- radius: the ring every piece sits on, around the character.
 P.defaults.layout = { radius = 120, track = .15, labels = "inside", show = "instance", stack = "rings", round = 1, plateSize = 18,
-    style = "plates", fade = "none", colors = "daylight",
+    style = "plates", fade = "none", colors = "daylight", shape = "ring", side = "below", raidShape = "same", raidSide = "above", ringGap = 50,
     anchor = "own", laneGap = 22 }
 
 local center = CreateFrame("Frame", "DaylightHealerAuraCenter", UIParent)
@@ -93,7 +93,7 @@ P.SHOW_ORDER = { "always", "combat", "group", "instance", "instanceCombat", "nev
 
 -- When you're not healing (a damage or tank build, or a class that doesn't heal), each piece shows
 -- or not by its own choice: threat, mana and the shield yes, the tank no, to start.
-P.defaults.offspec = { shield = true, threat = true, mana = true, tank = false }
+P.defaults.offspec = { shield = true, threat = true, mana = true, tank = false, tank2 = false }
 
 -- Drinking with Mana > Show while drinking on: the mana bar shows whatever else says.
 local function DrinkShows(piece)
@@ -155,7 +155,8 @@ api.On("UnlockChanged", function() P.ApplyAlpha() end)
 
 -- Pieces on the same side stack outward from the character, Order 1 closest: columns this many
 -- pixels apart, arcs this many.
-local COLUMN_STEP = 40
+-- (Space between rings in the options.)
+local function RingStep() return math.max(30, math.min(80, tonumber(P.Get("layout.ringGap")) or 50)) end
 -- Bundled (Stacking: Bundle), the lanes sit this close: one shape. Lane spacing in the options
 -- spreads them; arcs keep their own, tighter step.
 local function LaneStep() return math.max(12, math.min(40, P.Get("layout.laneGap") or 22)) end
@@ -168,7 +169,7 @@ function P.Rung(pos, bundled, piece)
     return math.min(size, LaneStep() - 4)
 end
 
-local PIECES = { "shield", "threat", "mana", "tank" }
+local PIECES = { "shield", "threat", "mana", "tank", "tank2" }
 
 -- Where each piece goes: "left", "right", "above" or "below". The shield is always a column.
 local function PositionOf(piece)
@@ -176,7 +177,7 @@ local function PositionOf(piece)
     local key = piece == "threat" and "threat.side" or (piece .. ".position")
     local pos = P.Get(key)
     if pos == "left" or pos == "right" or pos == "above" or pos == "below" then return pos end
-    return piece == "threat" and "left" or piece == "tank" and "above" or "below"
+    return piece == "threat" and "left" or (piece == "tank" or piece == "tank2") and "above" or "below"
 end
 P.PositionOf = PositionOf
 
@@ -185,7 +186,7 @@ function P.Slot(piece)
     local pos = PositionOf(piece)
     local here = {}
     for i, other in ipairs(PIECES) do
-        if other == piece or (P.Get(other .. ".enabled") ~= false and PositionOf(other) == pos) then
+        if other == piece or (P.Get(other .. ".enabled") ~= false and PositionOf(other) == pos and P.PieceOn(other)) then
             here[#here + 1] = { name = other, order = P.Get(other .. ".order") or i, i = i }
         end
     end
@@ -205,7 +206,7 @@ function P.Bundled(pos)
     if P.Get("layout.stack") ~= "bundle" then return false end
     local n = 0
     for _, other in ipairs(PIECES) do
-        if P.Get(other .. ".enabled") ~= false and PositionOf(other) == pos then n = n + 1 end
+        if P.Get(other .. ".enabled") ~= false and PositionOf(other) == pos and P.PieceOn(other) then n = n + 1 end
     end
     return n >= 2
 end
@@ -215,19 +216,236 @@ end
 local LIVE = { center = center, labels = {} }
 P.LIVE = LIVE
 function P.RegisterLabel(piece, panel, ctx)
-    (ctx or LIVE).labels[piece] = { label = panel.label, body = panel.body, panel = panel }
+    (ctx or LIVE).labels[piece] = { label = panel.label, body = panel.body, panel = panel, piece = piece }
 end
 
 -- The size of the whole aura, for the /dui unlock handle and the options preview.
 function P.Extent()
-    local r = Radius() + 2 * COLUMN_STEP + 40
+    local r = Radius() + 2 * RingStep() + 40
     return 2 * r, 2 * r
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Layouts besides the ring (Layout > Shape): every piece that's on, in its Order, on one side.
+--   * Half ring: side by side on one arc around you, each a slice of the same circle.
+--   * Stack: straight bars, one per piece, the first closest to you, name and number at the ends.
+-- ---------------------------------------------------------------------------------------------
+P.SHAPE_VALUES = { ring = "Ring around you", half = "Half ring on one side", stack = "Stack of bars on one side" }
+P.SHAPE_ORDER = { "ring", "half", "stack" }
+P.SHAPE_SIDES = { below = "Below", above = "Above", left = "Left", right = "Right" }
+P.SHAPE_SIDE_ORDER = { "below", "above", "left", "right" }
+P.PIECE_NAMES = { shield = "Shield", threat = "Threat", mana = "Mana", tank = "Tank", tank2 = "Tank 2" }
+
+-- In a raid, Layout > In raids can pick another shape and side (a half ring above,
+-- say, leaving the space under you for raid frames). "same" follows the usual one.
+P.RAID_SHAPE_VALUES = { same = "Same as Layout", ring = "Ring around you", half = "Half ring on one side",
+    stack = "Stack of bars on one side" }
+P.RAID_SHAPE_ORDER = { "same", "ring", "half", "stack" }
+local function InRaid() return P.Bool(P.Read(IsInRaid)) == true end
+local function RaidShape()
+    local s = P.Get("layout.raidShape")
+    if s == "ring" or s == "half" or s == "stack" then return s end
+end
+function P.ShapeKind()
+    local s = InRaid() and RaidShape() or P.Get("layout.shape")
+    return (s == "half" or s == "stack") and s or "ring"
+end
+local function ShapeSide()
+    local s = (InRaid() and RaidShape()) and P.Get("layout.raidSide") or P.Get("layout.side")
+    return P.SHAPE_SIDES[s] and s or "below"
+end
+
+-- A raid's second tank takes a place in the half ring or stack only while there is one.
+function P.PieceOn(piece)
+    if piece ~= "tank2" then return true end
+    return P.Unlocked() or P.SecondTankUnit() ~= nil
+end
+local hadSecond
+local rosterWatch = CreateFrame("Frame")
+for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "PLAYER_REGEN_DISABLED" }) do
+    pcall(rosterWatch.RegisterEvent, rosterWatch, e)
+end
+local wasRaid
+rosterWatch:SetScript("OnEvent", function()
+    local has, raid = P.SecondTankUnit() ~= nil, InRaid()
+    if has ~= hadSecond or raid ~= wasRaid then
+        hadSecond, wasRaid = has, raid
+        if P.RefreshAll then pcall(P.RefreshAll) end
+    end
+end)
+
+-- The pieces that are on, in their Order (ties: shield, threat, mana, tank).
+local function Ordered()
+    local list = {}
+    for i, piece in ipairs(P.PIECE_LIST or PIECES) do
+        if P.Get(piece .. ".enabled") ~= false and (not P.PieceOn or P.PieceOn(piece)) then
+            list[#list + 1] = { name = piece, order = P.Get(piece .. ".order") or i, i = i }
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return a.i < b.i
+    end)
+    return list
+end
+
+local DIR = { below = -90, above = 90, left = 180, right = 0 }
+-- Along the side: left to right below and above, bottom to top at the sides (the way they fill).
+local SIGN = { below = 1, right = 1, above = -1, left = -1 }
+local HALF_SLICE, HALF_GAP = 30, 4   -- degrees per piece (times its Length), and between them
+-- The whole half ring stays within this many degrees, so its end slices never stand on end (and
+-- the game's fill, which runs straight across, stays close to the plates).
+local HALF_MOST = 140
+
+-- Box the plates (and their rungs) and center them in the body; from/to bound the fill so it
+-- moves one plate per share, as on the ring.
+local function Finish(path, raw, rung, axisX)
+    local n = #raw
+    local x0, x1, y0, y1 = math.huge, -math.huge, math.huge, -math.huge
+    for _, p in ipairs(raw) do
+        x0, x1 = math.min(x0, p.x), math.max(x1, p.x)
+        y0, y1 = math.min(y0, p.y), math.max(y1, p.y)
+    end
+    local a0, a1 = axisX and x0 or y0, axisX and x1 or y1
+    local step = n > 1 and (a1 - a0) / (n - 1) or path.slot
+    local pad = rung / 2 + 4
+    local cx, cy = (x0 + x1 + (axisX and step or 0)) / 2, (y0 + y1 + (axisX and 0 or step)) / 2
+    path.cx, path.cy = cx, cy
+    path.w = (x1 - x0) + (axisX and step or 0) + 2 * pad
+    path.h = (y1 - y0) + (axisX and 0 or step) + 2 * pad
+    path.from, path.to = a0 - (axisX and cx or cy), a1 + step - (axisX and cx or cy)
+    path.points = {}
+    for i, p in ipairs(raw) do path.points[i] = { x = p.x - cx, y = p.y - cy, r = p.r } end
+    path.count = n
+    return path
+end
+
+local function HalfPath(list, k, side, rung)
+    local piece = list[k].name
+    local widths, total = {}, -HALF_GAP
+    for j, e in ipairs(list) do
+        widths[j] = HALF_SLICE * math.max(.6, math.min(1.4, P.Get(e.name .. ".length") or 1))
+        total = total + widths[j] + HALF_GAP
+    end
+    if total > HALF_MOST then
+        local fit = (HALF_MOST - HALF_GAP * (#list - 1)) / (total - HALF_GAP * (#list - 1))
+        total = HALF_MOST
+        for j in ipairs(widths) do widths[j] = widths[j] * fit end
+    end
+    local before = 0
+    for j = 1, k - 1 do before = before + widths[j] + HALF_GAP end
+    local s, w = SIGN[side], widths[k]
+    local start = DIR[side] - s * total / 2 + s * before
+    local radius = math.max(40, Radius() + (P.Get(piece .. ".nudge") or 0))
+    local arcLength = radius * math.rad(w)
+    local n = P.PlateCount(arcLength)
+    local raw = {}
+    for i = 1, n do
+        local a = math.rad(start + s * w * (i - .5) / n)
+        raw[i] = { x = radius * math.cos(a), y = radius * math.sin(a), r = a }
+    end
+    local axisX = side == "below" or side == "above"
+    local path = Finish({ axis = axisX and "x" or "y", slot = arcLength / n }, raw, rung, axisX)
+    -- The number just outside the slice's middle, away from you: the circle's wider there, so
+    -- neighbors' numbers don't crowd, and the line under it (the tank's name) points away too.
+    local mid = math.rad(start + s * w / 2)
+    local r = radius + rung / 2 + 12
+    path.label = { x = r * math.cos(mid) - path.cx, y = r * math.sin(mid) - path.cy }
+    path.subAbove = side == "above"
+    return path
+end
+
+local function StackPath(list, k, side, rung)
+    local piece = list[k].name
+    local axisX = side == "below" or side == "above"
+    -- Every bar the same length, and evenly spaced by the thickest, so the stack reads as one block.
+    local length = Radius() * 1.3
+    local thickest = rung
+    for _, e in ipairs(list) do thickest = math.max(thickest, PlateSize(e.name)) end
+    -- Side by side (left or right), the columns leave room for the names and numbers between them.
+    local step = axisX and (thickest + 14) or math.max(thickest + 14, 50)
+    local offset = math.max(30, Radius() * .55 + (P.Get(piece .. ".nudge") or 0)) + (k - 1) * step
+    local n = P.PlateCount(length)
+    local slot = length / n
+    local bx = side == "left" and -offset or side == "right" and offset or 0
+    local by = side == "below" and -offset or side == "above" and offset or 0
+    local raw = {}
+    for i = 1, n do
+        local along = -length / 2 + (i - .5) * slot
+        raw[i] = { x = bx + (axisX and along or 0), y = by + (axisX and 0 or along), r = axisX and math.pi / 2 or 0 }
+    end
+    local path = Finish({ axis = axisX and "x" or "y", slot = slot }, raw, rung, axisX)
+    -- The number past the far end, the name before the near one.
+    local ex, ey = bx - path.cx, by - path.cy
+    if axisX then
+        path.label = { x = ex + length / 2 + 8, y = ey, anchor = "LEFT" }
+        path.name = { x = ex - length / 2 - 8, y = ey, anchor = "RIGHT" }
+    else
+        path.label = { x = ex, y = ey + length / 2 + 8, anchor = "BOTTOM" }
+        path.name = { x = ex, y = ey - length / 2 - 8, anchor = "TOP" }
+    end
+    return path
+end
+
+-- The stack's names, one per holder.
+local stackNames = setmetatable({}, { __mode = "k" })
+local function StackName(holder, piece, path)
+    local fs = stackNames[holder]
+    if not path or not path.name then
+        if fs then fs:Hide() end
+        return
+    end
+    if not fs then
+        fs = P.API.Text(holder, "small", "CENTER")
+        fs:SetShadowColor(0, 0, 0, .9)
+        fs:SetShadowOffset(1, -1)
+        stackNames[holder] = fs
+    end
+    fs:ClearAllPoints()
+    -- The body sits 6 px above its frame's middle (Panel.lua, ShieldPanel.lua).
+    fs:SetPoint(path.name.anchor, holder, "CENTER", path.name.x, path.name.y + 6)
+    fs:SetText(P.PIECE_NAMES[piece] or piece)
+    fs:SetTextColor(.78, .74, .70)
+    fs:SetShown(P.Labels() ~= "off")
+end
+
+-- Lay a panel out from P.Place's answer: the ring's column or arc, or the half ring's or stack's path.
+function P.FitPanel(p, piece, position, bundled, length, bow, path)
+    if path then
+        p:UsePath(path, PlateSize(piece), P.Labels())
+    else
+        p:Arrange(P.Shape(position))
+        p:Geometry(length, bow, P.PanelLabels(position), P.Rung(position, bundled, piece))
+    end
 end
 
 -- Put a piece's holder in its spot around the center. Returns its position (for the panel's
 -- shape), its rank in that side's stack, and whether that side is bundled.
 function P.Place(holder, piece, ctx)
     ctx = ctx or LIVE
+    local kind = P.ShapeKind()
+    if kind ~= "ring" then
+        local list, k = Ordered(), nil
+        for j, e in ipairs(list) do if e.name == piece then k = j end end
+        if not k then list[#list + 1] = { name = piece }; k = #list end
+        local side = ShapeSide()
+        local rung = PlateSize(piece)
+        local path = (kind == "half" and HalfPath or StackPath)(list, k, side, rung)
+        if ctx == LIVE then
+            placed[piece] = holder
+            holder:SetAlpha(P.Visible(piece) and 1 or 0)
+        end
+        local entry = ctx.labels[piece]
+        if entry then entry.pos, entry.rank, entry.bundled, entry.path = nil, k, false, path end
+        holder:ClearAllPoints()
+        holder:SetPoint("CENTER", ctx.center, "CENTER", path.cx, path.cy - 6)
+        StackName(holder, piece, kind == "stack" and path or nil)
+        if ctx == LIVE then center:SetSize(P.Extent()) end
+        return side, k, false, path.to - path.from, 0, path
+    end
+    StackName(holder, piece, nil)
+    local entry0 = ctx.labels[piece]
+    if entry0 then entry0.path = nil end
     local pos, rank = P.Slot(piece)
     if ctx == LIVE then
         placed[piece] = holder
@@ -240,7 +458,7 @@ function P.Place(holder, piece, ctx)
     -- Its circle: the ring, a step further out per piece before it on this side, and its own
     -- Distance from center. The body's middle sits half its curve inside that circle, so its middle
     -- plates touch the circle and its ends curve in along it.
-    local step = bundled and LaneStep() or COLUMN_STEP
+    local step = bundled and LaneStep() or RingStep()
     local radius = math.max(40, Radius() + (rank - 1) * step + (P.Get(piece .. ".nudge") or 0))
     local length, bow = Circle(radius, piece)
     local d = radius - bow / 2
@@ -286,17 +504,33 @@ local function Middle(row)
 end
 
 -- A number in the middle of its piece, in a gap.
+-- An even number of plates covering px pixels, for a number's gap.
+local function GapFor(px)
+    return math.max(2, 2 * math.ceil(px / P.Style().spacing / 2))
+end
+
 local function Inside(entry)
     local panel, label = entry.panel, entry.label
-    panel:SetGap(P.GapPlates())   -- the same room on every Style
+    -- A tank with its name on: the name beside the number, on one line in a wider gap, so it
+    -- never drops into a ring inside it (two tanks stacked above you).
+    local named = panel.sub and (entry.piece == "tank" or entry.piece == "tank2") and P.Get("tank.name")
+    local arc = entry.pos == "above" or entry.pos == "below"
+    panel:SetGap((named and arc) and GapFor(100) or P.GapPlates())   -- the same room on every Style
     P.LabelSize(label, true, true)
     label:ClearAllPoints()
-    if entry.pos == "above" or entry.pos == "below" then
+    if arc then
         -- The arc's middle plates sit half its curve off its body's middle.
         local flip = entry.pos == "above" and -1 or 1
         local bow = panel.arcBow or 22
         P.LabelTurn(label, 0)
-        label:SetPoint("CENTER", entry.body, "CENTER", 0, -flip * bow / 2)
+        label:SetPoint("CENTER", entry.body, "CENTER", named and -22 or 0, -flip * bow / 2)
+        if panel.sub then
+            panel.sub:ClearAllPoints()
+            if named then panel.sub:SetPoint("LEFT", label, "RIGHT", 5, 0)
+            -- Any other second line (Drink) on the arc's outer side, away from a ring inside it.
+            elseif flip < 0 then panel.sub:SetPoint("BOTTOM", label, "TOP", 0, 1)
+            else panel.sub:SetPoint("TOP", label, "BOTTOM", 0, -1) end
+        end
     else
         -- The tops of the letters face the character: a quarter turn clockwise on the left (the
         -- game turns clockwise for a positive angle), counterclockwise on the right. Turned text
@@ -315,7 +549,13 @@ function P.ArrangeLabels(ctx)
     ctx = ctx or LIVE
     local mode = P.Labels()
     for _, entry in pairs(ctx.labels) do
-        if mode == "inside" and entry.pos then
+        if entry.path then
+            -- The half ring and the stack place their own numbers (Panel:ArrangePath).
+            entry.panel:SetGap(0)
+            P.LabelSize(entry.label, mode == "inside", mode == "inside")
+            P.LabelTurn(entry.label, 0)
+            entry.label:SetAlpha(mode == "off" and 0 or 1)
+        elseif mode == "inside" and entry.pos then
             Inside(entry)
         else
             entry.panel:SetGap(0)

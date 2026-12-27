@@ -149,7 +149,7 @@ local function Draw()
     local level = Level(status, scaled)
     panel.state = level   -- for the bundle legend's most urgent number
     local c = level == "unknown" and P.IsSecret(r.scaled) and Curves()
-    if not (c and panel:PaintValue(c, r.scaled)) then panel:Paint(Palette(level)) end
+    if not (c and panel:PaintValue(c, r.scaled)) then panel:Paint(Palette(level), level == "unknown") end
     local amount = r.scaled
     if amount == nil and status then amount = status * 33 end
     if not panel:Show(amount, 100, P.Get("threat.text") and PercentText(r.scaled) or nil) then pulse = 0; return end
@@ -208,9 +208,9 @@ end
 
 -- Lay a threat panel out where the settings say: the live one, or the options preview's (ctx).
 function P.Threat.Fit(h, p, ctx)
-    local position, _, bundled, length, bow = P.Place(h, "threat", ctx)
-    p:Arrange(P.Shape(position))
-    p:Geometry(length, bow, P.PanelLabels(position), P.Rung(position, bundled, "threat"))
+    p.gradient = P.GradientFor("threat")
+    local position, _, bundled, length, bow, path = P.Place(h, "threat", ctx)
+    P.FitPanel(p, "threat", position, bundled, length, bow, path)
     p.palette = nil
     local size = P.Get("threat.scale") or 1
     p.frame:SetScale(size)

@@ -152,10 +152,19 @@ local function GUID(unit)
     if type(g) == "string" and not P.IsSecret(g) then return g end
 end
 
+-- A raid's main tank mark (the raid leader's Main Tank assignment).
+local function MainTank(unit)
+    if type(GetPartyAssignment) ~= "function" then return false end
+    return P.Bool(P.Read(GetPartyAssignment, "MAINTANK", unit)) == true
+end
+
 function P.TankUnit()
     local members = Members()
     for _, unit in ipairs(members) do
         if P.Role(unit) == "TANK" then P.tankHow = "role"; return unit end
+    end
+    for _, unit in ipairs(members) do
+        if MainTank(unit) then P.tankHow = "main tank mark"; return unit end
     end
     if stickyGUID then
         for _, unit in ipairs(members) do
@@ -180,9 +189,37 @@ function P.TankUnit()
     return byClass
 end
 
+-- A raid's second tank: the next with the tank role or the main tank mark; in a raid, else whoever
+-- else is holding mobs (kept until the group changes). No class guess: raids have many warriors.
+local stickyGUID2
+function P.SecondTankUnit()
+    local first = P.TankUnit()
+    if not first then return nil end
+    local firstGUID = GUID(first)
+    local members = Members()
+    local function other(unit) local g = GUID(unit) return g ~= nil and g ~= firstGUID end
+    for _, unit in ipairs(members) do
+        if other(unit) and P.Role(unit) == "TANK" then P.tank2How = "role"; return unit end
+    end
+    for _, unit in ipairs(members) do
+        if other(unit) and MainTank(unit) then P.tank2How = "main tank mark"; return unit end
+    end
+    if not P.Bool(P.Read(IsInRaid)) then return nil end
+    if stickyGUID2 and stickyGUID2 ~= firstGUID then
+        for _, unit in ipairs(members) do
+            if GUID(unit) == stickyGUID2 then return unit end
+        end
+    end
+    stickyGUID2 = nil
+    for _, unit in ipairs(members) do
+        local status = other(unit) and P.Number(P.Read(UnitThreatSituation, unit))
+        if status and status >= 3 then stickyGUID2 = GUID(unit); P.tank2How = "holding the mobs"; return unit end
+    end
+end
+
 local roster = CreateFrame("Frame")
 roster:RegisterEvent("GROUP_ROSTER_UPDATE")
-roster:SetScript("OnEvent", function() stickyGUID = nil end)
+roster:SetScript("OnEvent", function() stickyGUID, stickyGUID2 = nil, nil end)
 
 -- In a fight. The game can hide its own answer (InCombatLockdown came back secret in a dungeon
 -- fight), so the fight is followed by its start and end events, which always arrive; the direct
