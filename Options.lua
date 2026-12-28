@@ -452,6 +452,8 @@ local okCmd, cmd = pcall(api.RegisterCommand, "aura", function(rest)
     local word = (type(rest) == "string" and rest or ""):lower():match("^%s*(%S*)")
     if word == "coach" then
         P.Coach.Command((type(rest) == "string" and rest or ""):lower():match("^%s*%S+%s+(%S+)"))
+    elseif word == "cleanse" then
+        P.CleanseTestToggle()
     elseif word == "run" then
         P.RunSummaryCommand()
     elseif word == "debug" then
@@ -460,10 +462,12 @@ local okCmd, cmd = pcall(api.RegisterCommand, "aura", function(rest)
         P.Say(P.Mana.Debug())
         P.Say(P.Tank.Debug())
         P.Say("Cleanse squares: " .. tostring(P.cleanseWhy or "not set up yet"))
+        P.Say(("Cleanse lights: %d buttons made by the game%s"):format(P.cleanseLit or 0,
+            P.cleanseLightErr and (", error adding a slot: " .. P.cleanseLightErr) or ", no errors"))
     elseif word == "" or word == "options" or word == "config" then
         pcall(P.API.OpenOptions, P.ID .. ".main")
     else
-        P.Say("/dui aura: open the settings. Also: run (the last dungeon or raid's summary), debug (what the game tells the plugin), coach (the last fight's heal ranks), coach debug.")
+        P.Say("/dui aura: open the settings. Also: run (the last dungeon or raid's summary), cleanse test (squares light for every debuff type), debug (what the game tells the plugin), coach (the last fight's heal ranks), coach debug.")
     end
 end, "Healer Auras: settings (options, debug)")
 if not okCmd or cmd == false then P.Say("/dui aura is taken by another plugin; use the settings instead.") end

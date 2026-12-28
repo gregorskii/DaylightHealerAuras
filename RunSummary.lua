@@ -91,20 +91,68 @@ function P.RunRecordFight(report)
     if report.tankLow and (not run.tankLow or report.tankLow < run.tankLow) then run.tankLow = report.tankLow end
     -- The fight's top two tips count toward the run's habits (the same tip, by its wording without
     -- the numbers, counts once a fight).
+    -- Counted by the tip's kind (the coach gives each one), so the same habit counts once however
+    -- its numbers or spells differ; rank tips by the two ranks they compare.
     local seen = {}
+    local kinds = report.lessons and report.lessons.kinds or {}
     for i, l in ipairs(report.lessons or {}) do
         if i > 2 then break end
-        local key = P.CoachParts.LessonKey(l)
+        local key = kinds[i] or P.CoachParts.LessonKey(l)
         if key and not seen[key] and l:sub(1, #P.NICE) ~= P.NICE then
             seen[key] = true
             local h = run.habits[key] or { n = 0 }
-            h.n, h.text = h.n + 1, (l:gsub("^Again: ", ""))
+            h.n, h.text, h.kind = h.n + 1, (l:gsub("^Again: ", "")), key
             run.habits[key] = h
         end
     end
 end
 
 local function Pct(a, b) return b > 0 and math.floor(100 * a / b + .5) or 0 end
+
+-- A habit in the run's words: how many fights, and what to do, without one fight's numbers.
+local HABITS = {
+    below = "Below your usual per mana for their length in %d fights. Tap those fights' bars to see where the mana went.",
+    pushback = "Pushed back on many heals in %d fights. Heal from out of melee and away from cleaves; a shield on yourself stops pushback.",
+    stopped = "Many heals stopped in %d fights. If mobs interrupted you, heal from out of their reach.",
+    tank = "The tank dropped below 25%% in %d fights. Start heals earlier, and keep a shield or Renew on them before big hits.",
+    tankhigh = "The tank stayed high while you overhealed in %d fights. Smaller ranks would have done.",
+    regen = "Overhealed with little regen in %d fights. Pause a few seconds when everyone's topped off.",
+    hot = "A HoT overhealed a lot in %d fights. Save it for someone taking steady damage, like the tank.",
+}
+-- A run's habits, merged by kind and most frequent first. Habits saved before tips had kinds get
+-- theirs from their wording, so the same tip with different numbers still counts once.
+local GUESS = { { "below your usual", "below" }, { "pushed back", "pushback" }, { "pushed your casts back", "pushback" },
+    { "stopped before finishing", "stopped" }, { "tank dropped", "tank" }, { "tank never went below", "tankhigh" },
+    { "regen ran only", "regen" }, { "overhealed %d+%%%. A HoT", "hot" } }
+function P.RunHabits(r)
+    local merged, order = {}, {}
+    for _, h in pairs(r.habits or {}) do
+        local kind = h.kind
+        if not kind or not HABITS[kind] then
+            local text = (h.text or ""):lower()
+            for _, g in ipairs(GUESS) do
+                if text:find(g[1]) then kind = g[2]; break end
+            end
+        end
+        kind = kind or h.text
+        local m = merged[kind]
+        if not m then
+            m = { n = 0, kind = kind, text = h.text }
+            merged[kind] = m
+            order[#order + 1] = m
+        end
+        m.n = m.n + h.n
+    end
+    table.sort(order, function(a, b) return a.n > b.n end)
+    return order
+end
+
+function P.HabitLine(h)
+    local fmt = h.kind and HABITS[h.kind]
+    if fmt then return fmt:format(h.n) end
+    local fights = h.n == 1 and "1 fight" or (h.n .. " fights")
+    return ("In %s: %s"):format(fights, h.text or "")
+end
 
 local function Build()
     if frame then return end
@@ -335,13 +383,11 @@ function P.RunSummaryShow(r)
         top = top + 16
     end
     -- Habits: the tips that came up most.
-    local habits = {}
-    for _, h in pairs(r.habits) do habits[#habits + 1] = h end
-    table.sort(habits, function(a, b) return a.n > b.n end)
+    local habits = P.RunHabits(r)
     local lines = {}
     for i, h in ipairs(habits) do
         if i > 3 then break end
-        lines[#lines + 1] = ("|cffffd100%d×|r  %s"):format(h.n, h.text)
+        lines[#lines + 1] = P.HabitLine(h)
     end
     habitText:SetShown(#lines > 0)
     local hh = 0
@@ -451,11 +497,8 @@ function P.RunAsCoach(pick)
             stats = { fight = r.duration, casting = r.casting, regen = r.regen, pushed = r.pushed, stopped = r.stopped },
             tankLow = r.tankLow, cleanses = r.cleanses > 0 and r.cleanses or nil, cleanseAvg = Avg(r.cleanseTimes),
         }
-        local habits = {}
-        for _, h in pairs(r.habits) do habits[#habits + 1] = h end
-        table.sort(habits, function(a, b) return a.n > b.n end)
         list.lessons = {}
-        for _, h in ipairs(habits) do list.lessons[#list.lessons + 1] = ("%d×  %s"):format(h.n, h.text) end
+        for _, h in ipairs(P.RunHabits(r)) do list.lessons[#list.lessons + 1] = P.HabitLine(h) end
     end
     table.sort(list, function(a, b) return a.total > b.total end)
     list.kind = (okI and kind == "raid") and "Raid" or "Dungeon"

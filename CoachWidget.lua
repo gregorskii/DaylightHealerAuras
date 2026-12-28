@@ -717,9 +717,10 @@ P.NICE = "Nice: "   -- a tip about what went well starts so, and never counts as
 
 function P.CoachLessons(list)
     local tips = {}
-    local function add(score, text) tips[#tips + 1] = { score = score, text = text } end
+    -- kind: what sort of tip it is, so a run counts the same habit once however its numbers differ.
+    local function add(score, text, kind) tips[#tips + 1] = { score = score, text = text, kind = kind } end
     local report = P.Coach and P.Coach.last
-    for _, line in ipairs(report and report.advice or {}) do add(150, line) end
+    for _, line in ipairs(report and report.advice or {}) do add(150, line, "advice:" .. (LessonKey(line) or "")) end
     local overKnown = not list.overUnknown
     -- One spell's ranks: the best per mana against the worst, with real casts on both.
     local bySpell = {}
@@ -740,7 +741,7 @@ function P.CoachLessons(list)
         if best ~= worst and best.v >= worst.v * 1.3 and trusted then
             local saved = ManaOf(worst.e) * (1 - worst.v / best.v)
             add(math.max(saved, 30), ("%s heals %.1f per mana, %s only %.1f. When %s covers the damage, it saves mana.")
-                :format(best.e.name, best.v, worst.e.name, worst.v, best.e.name))
+                :format(best.e.name, best.v, worst.e.name, worst.v, best.e.name), "rank:" .. best.e.name .. "|" .. worst.e.name)
         end
     end
     -- HoTs overhealing (only where the game reports overheal).
@@ -748,7 +749,7 @@ function P.CoachLessons(list)
         local t, o = Number(e.total), Number(e.over)
         if overKnown and HOTS[BaseName(e) or ""] and t and o and t > 0 and o / t >= .4 then
             add(math.max(ManaOf(e) * o / t, 40), ("%s overhealed %d%%. A HoT pays off on someone taking steady damage, like the tank, not on someone nearly full.")
-                :format(BaseName(e), Pct(o, t)))
+                :format(BaseName(e), Pct(o, t)), "hot")
             break
         end
     end
@@ -762,17 +763,17 @@ function P.CoachLessons(list)
     if overKnown and stats.fight >= 20 and stats.regen / stats.fight < .25 and healed > 0 and overhealed / healed >= .3 then
         local missed = regenRate * math.max(0, stats.fight * .25 - stats.regen)
         add(math.max(60, missed), ("You overhealed %d%% and your regen ran only %d%% of the fight. With heals to spare, a few seconds' pause when everyone's topped off lets spirit regen work%s.")
-            :format(Pct(overhealed, healed), Pct(stats.regen, stats.fight), regenRate > 0 and (" (about %d mana every 10 seconds for you)"):format(math.floor(regenRate * 10 + .5)) or ""))
+            :format(Pct(overhealed, healed), Pct(stats.regen, stats.fight), regenRate > 0 and (" (about %d mana every 10 seconds for you)"):format(math.floor(regenRate * 10 + .5)) or ""), "regen")
     end
     -- Pushback and stopped heals, as a share of the heals you started.
     local started = stats.started or 0
     if started >= 4 and stats.pushed >= 3 and stats.pushed / started >= .25 then
         add(40 * stats.pushed, ("Damage pushed back %d of your %d heals (%d%%). Heal from out of melee and away from cleaves; a shield on yourself stops pushback too.")
-            :format(stats.pushed, started, Pct(stats.pushed, started)))
+            :format(stats.pushed, started, Pct(stats.pushed, started)), "pushback")
     end
     if started >= 5 and stats.stopped >= 5 and stats.stopped / started >= .3 then
         add(30 * stats.stopped, ("%d of your %d heals stopped before finishing (%d%%). Cancelling one the target no longer needs is fine; if mobs interrupted you, heal from out of their reach.")
-            :format(stats.stopped, started, Pct(stats.stopped, started)))
+            :format(stats.stopped, started, Pct(stats.stopped, started)), "stopped")
     end
     -- Below your usual per mana, against fights of a similar length.
     local r = FightRatio(list)
@@ -782,7 +783,8 @@ function P.CoachLessons(list)
         if d and stats.fight > 0 and d >= stats.fight / 2 and d <= stats.fight * 2 then similar, sum = similar + 1, sum + v end
     end
     local usualLike = similar >= 4 and sum / similar or nil
-    if r and usualLike and r <= usualLike * .75 then
+    -- Well below (70%), in a real fight (20 s or more): short pulls swing too much to mean anything.
+    if r and usualLike and stats.fight >= 20 and r <= usualLike * .7 then
         local mana = P.HealingMana(spent)
         local top, topMana
         for _, e in ipairs(list) do
@@ -790,20 +792,24 @@ function P.CoachLessons(list)
             if m > 0 and (not topMana or m > topMana) then top, topMana = e, m end
         end
         add(mana * (1 - r / usualLike), ("%.1f healing per mana, below your usual %.1f for fights this long.%s"):format(r, usualLike,
-            top and (" Most of your mana went to %s."):format(top.name) or ""))
+            top and (" Most of your mana went to %s."):format(top.name) or ""), "below")
     end
     -- How low the tank got (where the game shows it).
     local low = P.Tank and P.Tank.lowest
     if low and low < 25 then
-        add(300, ("The tank dropped to %d%%. Start heals earlier, and keep a shield or Renew on them before big hits."):format(math.floor(low + .5)))
+        add(300, ("The tank dropped to %d%%. Start heals earlier, and keep a shield or Renew on them before big hits."):format(math.floor(low + .5)), "tank")
     elseif low and low >= 70 and overKnown and healed > 0 and overhealed / healed >= .3 then
-        add(overhealed > 0 and 80 or 0, ("The tank never went below %d%% while you overhealed %d%%. Smaller ranks would have done."):format(math.floor(low + .5), Pct(overhealed, healed)))
+        add(overhealed > 0 and 80 or 0, ("The tank never went below %d%% while you overhealed %d%%. Smaller ranks would have done."):format(math.floor(low + .5), Pct(overhealed, healed)), "tankhigh")
     end
     table.sort(tips, function(a, b) return a.score > b.score end)
     local lessons = {}
+    lessons.kinds = {}
     for _, t in ipairs(tips) do
         -- Not worth a line: a few mana either way.
-        if t.score >= 25 then lessons[#lessons + 1] = t.text end
+        if t.score >= 25 then
+            lessons[#lessons + 1] = t.text
+            lessons.kinds[#lessons] = t.kind
+        end
     end
     -- Nothing worth changing: say what went well.
     if #lessons == 0 and r then
@@ -1238,7 +1244,7 @@ function P.CoachWindowUpdate()
     -- something new while the habit stays in sight.
     -- (A line on what went well is never "again".)
     local nice = type(list.lessons[1]) == "string" and list.lessons[1]:sub(1, #P.NICE) == P.NICE
-    local topKey = not nice and LessonKey(list.lessons[1]) or nil
+    local topKey = not nice and ((list.lessons.kinds and list.lessons.kinds[1]) or LessonKey(list.lessons[1])) or nil
     if topKey and topKey == lastLessonKey then
         list.lessons[1] = "Again: " .. list.lessons[1]
         list.again = true

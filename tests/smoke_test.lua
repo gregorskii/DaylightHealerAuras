@@ -1111,7 +1111,7 @@ do
             cleanseTimes = { 2 }, tankLow = 40, overUnknown = false, mana = { heals = mana },
             mix = { { "direct", landed, MC.direct }, { "HoTs", 0, MC.hots }, { "group", 0, MC.group }, { "shields", 0, MC.shields } },
             list = { { id = 10965, name = "Greater Heal 4", total = landed + 500, over = 500, casts = 3 } },
-            lessons = { lesson } })
+            lessons = { lesson, kinds = { lesson:find("pushed") and "pushback" or (lesson:find("tank") and "tank" or nil) } } })
     end
     fight(3, 3000, 1000, "Damage pushed your casts back 3 times. Heal from out of melee.")
     fight(2, 2000, 1000, "Damage pushed your casts back 4 times. Heal from out of melee.")
@@ -1128,7 +1128,7 @@ do
     tab._scripts.OnClick()
     local g2 = P.CoachWindowGraphs()
     check("run tab: the run's healing per mana", g2 and g2.big == "3.0", g2 and g2.big)
-    check("run tab: the habit as the tip", (P.CoachWindowFooter() or ""):find("^2×"), P.CoachWindowFooter())
+    check("run tab: the habit as the tip, in the run's words", (P.CoachWindowFooter() or ""):find("^Pushed back on many heals in 2 fights"), P.CoachWindowFooter())
     -- The fight bars in the graph are tappable: each opens its fight, as it ended.
     local bar1, bar2 = _G.DaylightHealerAuraCoachFightBar1, _G.DaylightHealerAuraCoachFightBar2
     check("run tab: each fight's bar can be tapped", bar1 and bar1._shown == true and bar1.fight == 1, bar1 and bar1.fight)
@@ -1164,7 +1164,9 @@ do
     check("run: where, and how many fights", out.sub and out.sub:find("Scholomance") and out.sub:find("4 fights"), out.sub)
     check("run: healing per mana for the whole run", out.big == "3.0", out.big)
     check("run: how it went", out.line and out.line:find("pushed back 4") and out.line:find("cleanses 4"), out.line)
-    check("run: the habit that came up most, counted across fights", out.habits and out.habits:find("3×") and out.habits:find("pushed your casts"), out.habits)
+    check("run: the habit that came up most, counted across fights, in the run's words", out.habits
+        and out.habits:find("Pushed back on many heals in 3 fights"), out.habits)
+    check("run: a tip whose numbers differ counts as one habit", not out.habits:find("pushed your casts back 4"), out.habits)
     _G.DaylightHealerAuraRunClose._scripts.OnClick()
     check("run: the × closes it", P.RunSummaryLines().shown == false)
     P.RunSummaryCommand()
@@ -1203,6 +1205,17 @@ end
 
 -- Per mana is over the mana spent healing: cleanses, buffs and damage don't drag it down.
 check("per mana: heals and shields only", P.HealingMana({ heals = 600, shields = 100, cleanses = 300, buffs = 200 }) == 700)
+
+-- Habits saved before tips had kinds merge by their wording: the same tip, different numbers, once.
+do
+    local merged = P.RunHabits({ habits = {
+        a = { n = 11, text = "2.4 healing per mana, below your usual 3.4 for fights this long. Most of your mana went to Renew 9." },
+        b = { n = 2, text = "2.2 healing per mana, below your usual 3.7 for fights this long." },
+        c = { n = 1, text = "1.6 healing per mana, below your usual 3.2 for fights this long. Most of your mana went to Power Word: Shield 9." },
+    } })
+    check("old habits: three wordings of one tip become one habit", #merged == 1 and merged[1].n == 14 and merged[1].kind == "below", #merged)
+    check("old habits: worded for the run", P.HabitLine(merged[1]):find("^Below your usual per mana for their length in 14 fights"), P.HabitLine(merged[1]))
+end
 
 -- The rank tip compares heals, not a shield (it absorbs; its per mana doesn't compare).
 do
@@ -1710,7 +1723,15 @@ do
         for _, fb in ipairs(P.CleanseFilterButtons) do if fb._shown then out[#out + 1] = tostring(fb.which) end end
         return table.concat(out, ",")
     end
-    check("cleanse: a raid gets every filter", buttons() == "all,mine,tanks,1,2,3,4,5,6,7,8", buttons())
+    check("cleanse: a raid gets its groups' filters, no more", buttons() == "all,mine,tanks,1,2,3", buttons())
+    local gridF0 = _G.DaylightHealerAuraCleanseGrid
+    gridF0:SetAttribute("mode", "pick"); gridF0:SetAttribute("pick5", true)
+    P.CleanseUpdate()
+    check("cleanse: a pick of an emptied group goes back to All", gridF0:GetAttribute("mode") == "all" and gridF0:GetAttribute("pick5") == nil)
+    gridF0:SetAttribute("mode", "pick"); gridF0:SetAttribute("pick2", true); gridF0:SetAttribute("pick5", true)
+    P.CleanseUpdate()
+    check("cleanse: a pick of a group still there stays", gridF0:GetAttribute("mode") == "pick" and gridF0:GetAttribute("pick2") == true and gridF0:GetAttribute("pick5") == nil)
+    gridF0:SetAttribute("pick2", nil); gridF0:SetAttribute("mode", "all")
     Env.raid, Env.members = false, 3
     _G.DaylightHealerAuraCleanseGrid:SetAttribute("mode", "tanks")
     P.CleanseUpdate()
@@ -1769,6 +1790,11 @@ do
     P.CleanseUpdate()
     check("cleanse: debug says why it's hidden", P.cleanseWhy == "off in the settings", P.cleanseWhy)
     check("cleanse: switched off, nothing shows", rawget(_G.DaylightHealerAuraCleanseGrid, "_driver") == nil)
+    Env.settings.cleanse = nil
+    Env.commands.aura("cleanse test")
+    check("cleanse test: on", P.cleanseTest == true)
+    Env.commands.aura("cleanse test")
+    check("cleanse test: off again", P.cleanseTest == nil)
     Env.settings.cleanse = nil
     IsPlayerSpell, C_Spell.GetSpellName = realKnown, realName
     Env.raid, Env.group, Env.members = false, false, 0

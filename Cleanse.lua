@@ -308,8 +308,12 @@ end
 -- The lit look on one of the game's aura buttons: the debuff's icon, a border in its type's color,
 -- and L or R for the click that removes it.
 local function Decorate(ab, square, kind, size)
+    P.cleanseLit = (P.cleanseLit or 0) + 1   -- buttons the game made and we dressed, for /dui aura debug
     ab:ClearAllPoints()
     ab:SetAllPoints(square)
+    -- Above the square's own dim fill and its edges (BuffTap does the same).
+    local lvl = square.GetFrameLevel and square:GetFrameLevel()
+    if type(lvl) == "number" then pcall(ab.SetFrameLevel, ab, lvl + 3) end
     pcall(ab.EnableMouse, ab, false)
     pcall(ab.SetCancelAuraButtons, ab, nil)
     local icon = ab:CreateTexture(nil, "ARTWORK")
@@ -335,7 +339,7 @@ local function Decorate(ab, square, kind, size)
     end
     local cue = ab:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     cue:SetPoint("BOTTOMRIGHT", -1, 1)
-    cue:SetText(kinds[kind] == 2 and "R" or "L")
+    cue:SetText(kinds[kind] == 2 and "R" or (kinds[kind] and "L" or "?"))   -- "?": test mode, nothing removes it
     local font, _, flags = cue:GetFont()
     if font then cue:SetFont(font, math.max(8, math.min(12, size * .4)), flags or "OUTLINE") end
 end
@@ -359,12 +363,16 @@ local function Lights(square, size)
     local c = square.container
     for _, kind in ipairs({ "Disease", "Poison", "Curse", "Magic" }) do   -- the last drawn on top
         local key = "HA_CLEANSE_" .. kind
-        local want = kinds[kind] ~= nil
+        -- Test mode (/dui aura cleanse test): every type lights, to check the lighting where only
+        -- curses or poisons are about. Otherwise only the types your cleanses remove.
+        local want = kinds[kind] ~= nil or P.cleanseTest == true
         if want and not square.slots[kind] then
-            local ok = pcall(c.AddAuraSlot, c, key, "HARMFUL", { sortMethod = 0, sortDirection = 0,
-                candidateFilters = { includeDispelTypes = { [kind] = true } },
+            -- The filter as BuffTap gives it: the dispel type, and a (here empty) list of spells to
+            -- leave out, which the game may want there.
+            local ok, err = pcall(c.AddAuraSlot, c, key, "HARMFUL", { sortMethod = 0, sortDirection = 0,
+                candidateFilters = { includeDispelTypes = { [kind] = true }, excludeSpellIDs = {} },
                 initializeFrame = function(ab) if not P.Fighting() then Decorate(ab, square, kind, size) end end })
-            if ok then square.slots[kind] = key end
+            if ok then square.slots[kind] = key else P.cleanseLightErr = tostring(err) end
         end
         -- The L or R is set once, as the game makes the slot's button (Decorate): after that the
         -- button is the game's own and off limits to add-ons, so it's never touched again.
@@ -505,6 +513,17 @@ local function Retire()
     bar:Hide()
 end
 
+-- /dui aura cleanse test: light for every debuff type, or back to yours.
+function P.CleanseTestToggle()
+    P.cleanseTest = not P.cleanseTest or nil
+    if P.Fighting() then
+        P.Say("cleanse test: changes once this fight ends.")
+    end
+    pcall(P.CleanseUpdate)
+    P.Say(P.cleanseTest and "cleanse test on: the squares light for every debuff type (curses and poisons too, marked ?). /dui aura cleanse test again to stop."
+        or "cleanse test off: the squares light for the debuffs you can remove.")
+end
+
 -- Set everything up for who's in the group now. Only between fights: a fight queues it for after.
 -- P.cleanseWhy: what the last setup did, for /dui aura debug.
 function P.CleanseUpdate()
@@ -563,6 +582,7 @@ function P.CleanseUpdate()
             if Lights(b, s.size) then
                 pcall(b.container.SetUnit, b.container, e.unit)
                 pcall(b.container.SetEnabled, b.container, true)
+                pcall(b.container.Show, b.container)
             else
                 lit = false
             end
@@ -579,10 +599,22 @@ function P.CleanseUpdate()
     local raid = Bool(Read(IsInRaid))
     local mode = grid:GetAttribute("mode")
     if not raid and mode ~= "all" and mode ~= "tanks" then grid:SetAttribute("mode", "all") end
-    -- The bar's buttons: everything in a raid; in a party, just All and Tanks.
+    -- Group buttons only up to the highest group anyone is in: a 10-man shows 1 and 2, not 1-8.
+    -- A picked group that has emptied out is dropped; with none left, back to everyone.
+    local top = 1
+    for _, e in ipairs(list) do if type(e.group) == "number" and e.group > top then top = e.group end end
+    if grid:GetAttribute("mode") == "pick" then
+        local any = false
+        for g = 1, 8 do
+            if g > top then grid:SetAttribute("pick" .. g, nil)
+            elseif grid:GetAttribute("pick" .. g) then any = true end
+        end
+        if not any then grid:SetAttribute("mode", "all") end
+    end
+    -- The bar's buttons: in a raid, All, Mine, Tanks and its groups; in a party, just All and Tanks.
     local bx = 0
     for _, fb in ipairs(filterButtons) do
-        local keep = raid or sample or not fb.raidOnly
+        local keep = (raid or sample or not fb.raidOnly) and not (type(fb.which) == "number" and fb.which > top)
         fb:SetShown(keep)
         if keep then
             fb:ClearAllPoints()

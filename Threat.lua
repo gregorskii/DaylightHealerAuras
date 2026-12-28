@@ -245,7 +245,9 @@ function P.Threat.Debug()
         if i > 6 then break end
         local r = Reading(unit) or {}
         lines[#lines + 1] = ("threat: %s (%s): status %s, %s%%, tanking %s"):format(unit,
-            Describe(Read(UnitName, unit)), Describe(r.status), Describe(r.scaled), Describe(r.tanking))
+            Describe(Read(UnitName, unit)), Describe(r.status),
+            (type(r.scaled) == "number" and not P.IsSecret(r.scaled)) and ("%.0f"):format(r.scaled) or Describe(r.scaled),
+            Describe(r.tanking))
     end
     return lines
 end

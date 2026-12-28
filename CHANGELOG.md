@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.3.2-alpha] - 2026-12-27
+
+- **Cleanse group filter fits the raid:** the group buttons stop at the raid's highest group (a 10-man shows 1 and 2, not 1–8). A picked group that empties out is dropped.
+- **Run habits count the habit, not the wording:** the same tip with different numbers or spells
+  counts once (the three "below your usual" lines become one), and habits on the Dungeon tab and the
+  run summary are worded for the run ("Below your usual per mana for their length in 14 fights. Tap
+  those fights' bars to see where the mana went.") instead of showing one fight's numbers. Runs saved
+  before this merge the same way.
+- **"Below your usual" is stricter:** 70% of your usual for fights that long, and only in fights of 20
+  seconds or more, so trash pulls don't set it off.
+- **`/dui aura cleanse test`:** the cleanse squares light for every debuff type (curses and poisons
+  too, marked ?), to check them where only those are about; again to stop. `/dui aura debug` also
+  says how many lit buttons the game made and any error setting them up.
+- **Cleanse squares light more reliably:** their slot filter and layering now match BuffTap's.
+- `/dui aura debug`'s threat percent is rounded.
 ## [0.3.1-alpha] - 2026-12-26
 
 - **Heal Stats** (was the heal coach window), drawn instead of written: healing per mana big, with a
