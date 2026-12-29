@@ -1469,8 +1469,8 @@ do
     end
     check("four tabs: Ring, Pieces, Heal Stats + Coach, Group", table.concat(tabs, ",") == "Ring,Pieces,Heal Stats + Coach,Group", table.concat(tabs, ","))
     -- A guard against the page growing unchecked: 95 before the cleanup, raised for the cleanse
-    -- squares and the run summary.
-    check("no more than 96 rows", rows <= 96, rows)
+    -- squares, the run summary and the Heal Stats boxes (on/off and position).
+    check("no more than 100 rows", rows <= 100, rows)
     check("no setting on two rows", dup == nil, dup)
     local function row(label)
         for _, g in ipairs(page.groups) do
@@ -1716,7 +1716,12 @@ do
     check("cleanse: right-click casts Abolish Disease", sq1 and sq1:GetAttribute("*spell2") == "Abolish Disease")
     local sq8 = _G.DaylightHealerAuraCleanse8
     check("cleanse: squares past the raid cast on no one", sq8 and sq8:GetAttribute("has") == nil and sq8:GetAttribute("unit") == nil)
-    check("cleanse: shows in a group", _G.DaylightHealerAuraCleanseGrid._driver and _G.DaylightHealerAuraCleanseGrid._driver[2] == "[group] show; hide")
+    check("cleanse: shows in a group, and solo by default", _G.DaylightHealerAuraCleanseGrid._driver and _G.DaylightHealerAuraCleanseGrid._driver[2] == "show")
+    P.Set("cleanse.solo", false)
+    P.CleanseUpdate()
+    check("cleanse: Show when solo off: only in a group", _G.DaylightHealerAuraCleanseGrid._driver and _G.DaylightHealerAuraCleanseGrid._driver[2] == "[group] show; hide")
+    P.Set("cleanse.solo", nil)
+    P.CleanseUpdate()
     check("cleanse: the filter bar in a group", _G.DaylightHealerAuraCleanseFilters._driver and _G.DaylightHealerAuraCleanseFilters._driver[2] == "[group] show; hide")
     local function buttons()
         local out = {}
@@ -1781,10 +1786,10 @@ do
     check("cleanse: waits for the login", P.cleanseWhy == "waiting for the login", P.cleanseWhy)
     IsLoggedIn = function() return true end
     Env.fire("PLAYER_ENTERING_WORLD")
-    check("cleanse: set up on arriving", P.cleanseWhy == "set up: shows in a group", P.cleanseWhy)
+    check("cleanse: set up on arriving", P.cleanseWhy:find("^set up: shows in a group") ~= nil, P.cleanseWhy)
     P.cleanseWhy = nil
     Env.runTimers()
-    check("cleanse: and once more a moment later", P.cleanseWhy == "set up: shows in a group", P.cleanseWhy)
+    check("cleanse: and once more a moment later", P.cleanseWhy:find("^set up: shows in a group") ~= nil, P.cleanseWhy)
     IsLoggedIn = nil
     Env.settings.cleanse = { enabled = false }
     P.CleanseUpdate()
@@ -1798,6 +1803,377 @@ do
     Env.settings.cleanse = nil
     IsPlayerSpell, C_Spell.GetSpellName = realKnown, realName
     Env.raid, Env.group, Env.members = false, false, 0
+end
+
+
+-- Gear: your healing stats, the best case your gear could heal, and your fights against it.
+do
+    DaylightHealerAurasRunDB = DaylightHealerAurasRunDB or {}
+    -- Once: the run summary's kept fights become your history (a fight under 15 s left out).
+    local keptLast, keptRun = DaylightHealerAurasRunDB.last, DaylightHealerAurasRunDB.run
+    DaylightHealerAurasRunDB.gear, DaylightHealerAurasRunDB.run = nil, nil
+    DaylightHealerAurasRunDB.last = { start = 100, fights = {
+        { duration = 20, report = { duration = 20, list = { { id = 10965, total = 4000, over = 0, casts = 2 } } } },
+        { duration = 5, report = { duration = 5, list = { { id = 10965, total = 4000, over = 0, casts = 2 } } } },
+    } }
+    local imp = P.Gear.History()
+    check("gear: the run summary's fights start your history", imp and imp.n == 1 and math.floor(imp.best) == 200, imp and imp.n)
+    DaylightHealerAurasRunDB.gear.fights = {}
+    check("gear: imported once only", P.Gear.History() == nil)
+    DaylightHealerAurasRunDB.last, DaylightHealerAurasRunDB.run = keptLast, keptRun
+    -- No fights: the best case from the spellbook's top ranks (Greater Heal 4 of the book's 1, 2, 4).
+    local bm = P.Gear.BookMix()
+    check("gear: the spellbook's top rank of each heal", bm[10965] == 1 and not bm[2060] and not bm[10963])
+    local realInfo, realDesc2, realName3 = C_Spell.GetSpellInfo, C_Spell.GetSpellDescription, C_Spell.GetSpellName
+    GetSpellBonusHealing = function() return 612 end
+    GetSpellCritChance = function(school) return school == 2 and 10 or 1 end
+    UnitStat = function(_, i) return ({ [4] = 310, [5] = 250 })[i] or 0 end
+    C_Spell.GetSpellInfo = function(id) if id == 10965 then return { castTime = 3000 } end if id == 139 then return { castTime = 0 } end end
+    C_Spell.GetSpellDescription = function(id)
+        if id == 139 then return "Heals the target of 1,152 damage over 15 sec." end
+        return realDesc2(id)
+    end
+    Env.manaMax, Env.regenCasting = 9000, 20
+    local st = P.Gear.Stats()
+    local bb = P.Gear.Best(st)
+    check("gear: before any fight, the best case from your spellbook", bb and bb.book and math.floor(bb.hps + .5) == 665, bb and bb.hps)
+    check("gear: healing, crit in the healer's school, MP5 while casting, mana",
+        st.heal == 612 and st.crit == 10 and st.mp5 == 100 and st.mana == 9000 and st.int == 310)
+    local hot = P.Gear.HealOf(139)
+    check("gear: a HoT's whole from its tooltip", hot and hot.hot and hot.amount == 1152 and hot.seconds == 15)
+    local realDesc3 = C_Spell.GetSpellDescription
+    C_Spell.GetSpellDescription = function(id) if id == 139 then return "Heals the target for 1,000 over 15 sec." end return realDesc3(id) end
+    local hot2 = P.Gear.HealOf(139)
+    check("gear: a HoT worded \"for N over 15 sec\" is still a HoT", hot2 and hot2.hot and hot2.amount == 1000 and hot2.seconds == 15)
+    C_Spell.GetSpellDescription = realDesc3
+    local gh = P.Gear.HealOf(10965)
+    check("gear: a direct heal's average from its tooltip (already counting +healing)", gh and gh.amount == 1900 and not gh.hot)
+    -- Fights: one too short to count, two that do.
+    P.GearRecordFight({ duration = 10, list = { { id = 10965, total = 5000, over = 0, casts = 3 } } })
+    check("gear: a fight under 15 s doesn't count", P.Gear.History() == nil)
+    P.GearRecordFight({ duration = 30, list = { { id = 10965, total = 9500, over = 4000, casts = 5 } } })
+    P.GearRecordFight({ duration = 20, list = { { id = 10965, total = 6000, over = 0, casts = 5 } } })
+    local h = P.Gear.History()
+    check("gear: last, average and best HPS (what landed)", h and h.n == 2 and math.floor(h.last) == 300
+        and math.floor(h.best) == 300 and math.floor(h.average + .5) == 242, h and (h.last .. " " .. h.average))
+    local b = P.Gear.BestCase(P.Gear.Mix(), st)
+    -- 1900 a cast, 10% crit at 150%: 1995 every 3 s.
+    check("gear: best case HPS from your mix", b and math.floor(b.hps + .5) == 665, b and b.hps)
+    check("gear: mana lasts at the best case (600 every 3 s, 20 back a second)", b and math.floor(b.lasts + .5) == 50, b and b.lasts)
+    check("gear: +10 healing is worth its coefficient (3/3.5)", b and ("%.1f"):format(b.per10) == "3.0", b and b.per10)
+    check("gear: +1% crit is half a percent of the direct healing", b and ("%.2f"):format(b.perCrit) == "3.17", b and b.perCrit)
+    local withHot = P.Gear.BestCase({ [10965] = 1, [139] = 1 }, st)
+    -- (1995 + 1152) over (3 + 1.5) s: crit leaves the HoT alone.
+    check("gear: a HoT takes the global cooldown and doesn't crit", withHot and math.floor(withHot.hps + .5) == 699, withHot and withHot.hps)
+    -- The Heal Stats box beside the minimap, with its tab.
+    check("heal stats box: on to start, open", Env.module.defaults.gearBox.enabled == true and Env.module.defaults.gearBox.open == true)
+    Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "always", expanded = true }
+    Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 9500, overkillAmount = 4000 } } }
+    P.GearBoxUpdate()
+    local said = P.Gear.lastPaint
+    local gb, gt = _G.DaylightHealerAuraGearBox, _G.DaylightHealerAuraGearTab
+    check("heal stats box: shown with its tab", gb and gb._shown == true and gt and gt._shown == true)
+    local gb2 = _G.DaylightHealerAuraTargetsBox
+    check("heal stats: two boxes, Gear and Targets", gb2 and gb2._shown == true)
+    local g = said and said.gear
+    check("gear box: your stats from your gear", g and g[1][1] == "Healing" and g[1][2] == "612" and g[2][2] == "10.00%"
+        and g[3][1] == "MP5 casting" and g[3][2] == "100" and g[4][1] == "Mana", g and g[2][2])
+    check("gear box: the best case your gear could heal, and how long your mana lasts", g and g[5][2] == "665 HPS" and g[6][2] == "0:50",
+        g and g[5] and g[5][2])
+    -- Sustained: your fights average 25 s; 9000 mana over 25 s + 20/s regen pays for 380 of the
+    -- 200 mana/s the best case spends: all of it. Over a 2 min fight, 95/200 of 665 = 316.
+    check("gear box: sustained over a fight as long as yours", g and g[7] and g[7][1] == "Sustained (0:25)" and g[7][2] == "665 HPS",
+        g and g[7] and (g[7][1] .. " " .. g[7][2]))
+    local sus2 = P.Gear.Sustained(P.Gear.BestCase(P.Gear.Mix(), st), st, 120)
+    check("gear: sustained is what your mana pays for over a long fight", sus2 and math.floor(sus2 + .5) == 316, sus2)
+    -- Every line's texts are text (the game's SetText takes nothing else).
+    local allText = true
+    for _, set in ipairs({ said and said.gear or {}, said and said.targets or {} }) do
+        for _, l in ipairs(set) do
+            if type(l[1]) ~= "string" or type(l[2]) ~= "string" or (l[3] ~= nil and type(l[3]) ~= "string") then allText = false end
+        end
+    end
+    check("heal stats boxes: every label, value and target is text", allText)
+    check("gear box: the best case in gold", g and g[5][4] and g[5][4][2] == .82 and g[5][3] == nil)
+    local tg = said and said.targets
+    -- HPS has no target (it follows the damage there was): your average against your best, in white.
+    check("targets box: HPS with no target", tg and tg[1][1] == "HPS" and tg[1][2] == "242" and tg[1][3] == "—", tg and tg[1][3])
+    check("targets box: HPS in white, never amber", tg and tg[1][5][1] == 1 and tg[1][5][2] == 1 and tg[1][5][3] == 1)
+    check("targets box: heal per mana's target, yours not known yet", tg and tg[2][1] == "Heal / mana" and tg[2][2] == "—" and tg[2][3] == "2.7",
+        tg and tg[2][3])
+    check("targets box: overheal against 20%", tg and tg[4][1] == "Overheal" and tg[4][2] == "21%" and tg[4][3] == "<20%", tg and tg[4][2])
+    check("targets box: one short line on what to work on first", said and said.focus == "Focus: less overheal", said and said.focus)
+    check("targets box: the full advice on hover", P.Gear.advice and P.Gear.advice:find("^Overheal: 21%%"), P.Gear.advice)
+    -- Casting: the cast bars' time and a global cooldown for each instant.
+    local keepFights = DaylightHealerAurasRunDB.gear.fights
+    DaylightHealerAurasRunDB.gear.fights = { { hps = 100, dur = 20, casting = 6, casts = { [139] = 4 } } }
+    local hc = P.Gear.History()
+    check("targets: instants count as casting (6 s of cast bars + 4 instants = 60%)", hc and math.floor(hc.castShare * 100 + .5) == 60,
+        hc and hc.castShare)
+    local t1, f1 = P.Gear.Targets(P.Gear.BestCase({ [10965] = 1 }, st), hc)
+    check("targets: little casting in easy fights is no gap", f1 ~= "Focus: heal sooner" and t1[3][1] == "Casting" and t1[3][3] == "—"
+        and t1[3][5][2] == 1, f1)
+    DaylightHealerAurasRunDB.gear.fights = { { hps = 100, dur = 20, casting = 6, casts = { [139] = 4 }, tankLow = 30 },
+        { hps = 100, dur = 20, casting = 18, casts = {}, tankLow = 90 } }
+    local hp = P.Gear.History()
+    check("targets: casting counted in the fights where the tank got low", hp and hp.pressed == 1 and math.floor(hp.castPressed * 100 + .5) == 60,
+        hp and hp.castPressed)
+    local t2, f2 = P.Gear.Targets(P.Gear.BestCase({ [10965] = 1 }, st), hp)
+    check("targets: too little casting while the tank was low is the gap named", f2 == "Focus: heal sooner" and t2[3][3] == "70%", f2)
+    local _, f3 = P.Gear.Targets(P.Gear.BestCase({ [10965] = 1 }, st), nil)
+    check("targets: before any fight, says to heal a few", f3 and f3:find("Heal a few fights"), f3)
+    -- The tank dispel alert: the game's aura display on the tank, crowd control of your types only.
+    do
+        local realCF = CreateFrame
+        local made = {}
+        CreateFrame = function(kind, name, parent, template)
+            if kind == "AuraContainer" then
+                local c = realCF("Frame", name, parent)
+                c._slots = {}
+                function c.AddAuraSlot(_, key, filter, opts) c._slots[key] = { filter = filter, opts = opts, on = true } end
+                function c.SetAuraSlotEnabled(_, key, on) c._slots[key].on = on end
+                function c.SetUnit(_, u) c._unit = u end
+                function c.SetEnabled(_, on) c._enabled = on end
+                made[#made + 1] = c
+                return c
+            end
+            return realCF(kind, name, parent, template)
+        end
+        local keepFight, keepPlan = P.Fighting, P.CleansePlan
+        P.Fighting = function() return false end
+        -- A priest's: Dispel Magic (left), Abolish Disease (right).
+        P.CleansePlan = function() return { { name = "Dispel Magic" }, { name = "Abolish Disease" } }, { Magic = 1, Disease = 2 } end
+        local keepUnit = P.Tank.Unit
+        P.Tank.Unit = function() return "party1" end
+        P.TankDispelUpdate()
+        local c = made[1]
+        check("tank dispel: watches the tank", c and c._unit == "party1" and c._enabled == true, c and c._unit)
+        local magic = c and c._slots.HA_TANKCC_tank_Magic
+        check("tank dispel: crowd control only, of the types you remove", magic and magic.filter == "HARMFUL|CROWD_CONTROL" and magic.on
+            and magic.opts.candidateFilters.includeDispelTypes.Magic == true and c._slots.HA_TANKCC_tank_Curse == nil, magic and magic.filter)
+        check("tank dispel: says what it's doing", P.tankDispelWhy:find("^watching"), P.tankDispelWhy)
+        local btn = _G.DaylightHealerAuraTankDispel
+        check("tank dispel: a click casts your cleanses on the tank", btn and btn:GetAttribute("unit") == "party1"
+            and btn:GetAttribute("*type1") == "spell" and btn:GetAttribute("*spell1") == "Dispel Magic"
+            and btn:GetAttribute("*spell2") == "Abolish Disease", btn and btn:GetAttribute("*spell1"))
+        P.Set("tank.dispel", false)
+        P.TankDispelUpdate()
+        check("tank dispel: off in the settings", c and c._enabled == false and P.tankDispelWhy:find("^off"), P.tankDispelWhy)
+        check("tank dispel: off casts nothing", btn and btn:GetAttribute("*spell1") == nil and btn:GetAttribute("unit") == nil)
+        P.Set("tank.dispel", nil)
+        P.TankDispelUpdate()
+        P.Fighting, P.CleansePlan, P.Tank.Unit = keepFight, keepPlan, keepUnit
+        CreateFrame = realCF
+    end
+    -- The HPS target: 80% of what your group took a second, from party and solo fights.
+    DaylightHealerAurasRunDB.gear.fights = {}
+    P.GearRecordFight({ duration = 20, group = "party", taken = 5000, absorbed = 0, list = { { id = 10965, total = 4000, over = 0, casts = 2 } } })
+    P.GearRecordFight({ duration = 20, group = "raid", taken = 90000, list = { { id = 10965, total = 6000, over = 0, casts = 2 } } })
+    local hn = P.Gear.History()
+    check("targets: what there was to heal, from party fights only", hn and hn.needN == 1 and hn.need == 250 and hn.needHps == 200
+        and math.floor(hn.cover * 100 + .5) == 80, hn and hn.need)
+    local tn, fn = P.Gear.Targets(P.Gear.BestCase({ [10965] = 1 }, st), hn)
+    check("targets: HPS against 80% of the damage taken a second", tn[1][1] == "HPS" and tn[1][2] == "200" and tn[1][3] == "200"
+        and tn[1][5] == tn[1][5] and tn[1][5][2] > .8, tn[1][3])
+    P.GearRecordFight({ duration = 20, group = "solo", taken = 10000, list = { { id = 10965, total = 2000, over = 0, casts = 2 } } })
+    local hn2 = P.Gear.History()
+    local tn2, fn2 = P.Gear.Targets(P.Gear.BestCase({ [10965] = 1 }, st), hn2)
+    check("targets: healing too little of the damage is a gap", tn2[1][3] == "300" and tn2[1][5][2] < .7 and fn2 == "Focus: heal more of it", fn2)
+    check("targets: no damage taken known, no HPS target", (function()
+        local t3 = P.Gear.Targets(nil, { average = 100, best = 150, n = 1 })
+        return t3[1][3] == "—" end)())
+    -- The meter's group damage taken, one fight at a time.
+    Enum.DamageMeterType.DamageTaken = 7
+    local keepGet = C_DamageMeter.GetCombatSessionFromType
+    Env.taken = 1000
+    C_DamageMeter.GetCombatSessionFromType = function(_, kind)
+        if kind == 7 then return { combatSources = { { totalAmount = Env.taken * .6 }, { totalAmount = Env.taken * .4 } } } end
+    end
+    P.Coach.ResetBaseline(); P.Coach.ReadFight()
+    check("coach: the group's damage taken in a fight", P.Coach.fight and P.Coach.fight.taken == 1000, P.Coach.fight and P.Coach.fight.taken)
+    Env.taken = 2500
+    P.Coach.ReadFight()
+    check("coach: the next fight's damage taken is what it added", P.Coach.fight and P.Coach.fight.taken == 1500, P.Coach.fight and P.Coach.fight.taken)
+    C_DamageMeter.GetCombatSessionFromType = keepGet
+    Enum.DamageMeterType.DamageTaken = nil
+    DaylightHealerAurasRunDB.gear.fights = keepFights
+    gt._scripts.OnClick(gt)
+    check("heal stats box: the tab folds it", gb._shown == false and Env.settings.gearBox and Env.settings.gearBox.open == false)
+    gt._scripts.OnClick(gt)
+    check("heal stats box: and opens it", gb._shown == true)
+    -- Docked as Glowey's stat box docks: flush against the panel's left edge (1 px), bottoms
+    -- level, growing up and out; the tab on the boxes' outer edge while open, flush at the
+    -- corner when folded.
+    local panel = Env.region("Frame")
+    rawset(panel, "GetRect", function() return 1400, 800, 246, 267 end)
+    local entered = {}
+    local function hookable(f)
+        rawset(f, "HookScript", function(self, sc, fn) entered[#entered + 1] = { self, sc, fn } end)
+        return f
+    end
+    hookable(panel)
+    local realGetFrame = P.API.GetFrame
+    P.API.GetFrame = function(name) if name == "infopanel" then return panel end end
+    P.GearBoxUpdate()
+    local bp, tp = gb._point, gt._point
+    check("heal stats box: flush against the panel's left edge, bottoms level", bp and bp[1] == "BOTTOMRIGHT" and bp[2] == panel
+        and bp[3] == "BOTTOMLEFT" and bp[4] == -1 and bp[5] == 0, bp and tostring(bp[3]) .. " " .. tostring(bp[4]))
+    local b2p = gb2._point
+    check("targets box: beside the gear box, bottoms level", b2p and b2p[2] == gb and b2p[1] == "BOTTOMRIGHT" and b2p[3] == "BOTTOMLEFT")
+    check("heal stats tab: open, on the boxes' outer edge", tp and tp[2] == gb2 and tp[1] == "BOTTOMRIGHT" and tp[3] == "BOTTOMLEFT")
+    Env.settings.gearBox = { open = false }
+    P.GearBoxUpdate()
+    tp = gt._point
+    check("heal stats tab: folded, flush against the panel like Glowey's", tp and tp[2] == panel and tp[3] == "BOTTOMLEFT" and tp[4] == -1 and tp[5] == 0,
+        tp and tostring(tp[4]) .. " " .. tostring(tp[5]))
+    Env.settings.gearBox = nil
+    -- Glowey's tab at the corner (hidden until pointed at, as it is): ours left of it, and our
+    -- folded tab above it.
+    local gtab = hookable(CreateFrame("Button", "DaylightEssentialsStatsTab"))
+    gtab:Hide()
+    rawset(gtab, "GetRect", function() return 1383, 800, 17, 34 end)
+    P.GearBoxUpdate()
+    bp = gb._point
+    check("heal stats box: left of Glowey's tab even while it's hidden", bp and bp[2] == panel and bp[4] == -1 - (17 + 6), bp and tostring(bp[4]))
+    Env.settings.gearBox = { open = false }
+    P.GearBoxUpdate()
+    tp = gt._point
+    check("heal stats tab: folded, flush, just above Glowey's tab", tp and tp[4] == -1 and tp[5] == 34 + 6, tp and tostring(tp[5]))
+    Env.settings.gearBox = nil
+    -- Glowey's tab up the panel's side, clear of ours: ours stay at the corner, flush.
+    rawset(gtab, "GetRect", function() return 1383, 1000, 17, 34 end)
+    P.GearBoxUpdate()
+    bp = gb._point
+    check("heal stats box: flush at the corner while Glowey's tab is clear of it", bp and bp[4] == -1, bp and tostring(bp[4]))
+    -- Glowey's box out beside ours (140 wide): ours left of it.
+    local glowey = hookable(CreateFrame("Frame", "DaylightEssentialsStats"))
+    glowey._w = 140
+    rawset(glowey, "GetRect", function() return 1259, 800, 140, 100 end)
+    P.GearBoxUpdate()
+    bp = gb._point
+    check("heal stats box: left of Glowey's box when it's out", bp and bp[4] == -1 - (141 + 6), bp and tostring(bp[4]))
+    local placeHook
+    for _, h in ipairs(entered) do if h[1] == glowey and h[2] == "OnSizeChanged" then placeHook = true end end
+    check("heal stats box: follows Glowey's box as it slides", placeHook)
+    Env.settings.gearBox = { open = false }
+    P.GearBoxUpdate()
+    check("heal stats box: folded, both boxes away", gb._shown == false and gb2._shown == false)
+    -- Free: where you put it with /dui unlock (Daylight UI's mover places the spot).
+    check("heal stats: a mover for /dui unlock", Env.movers.gearBox ~= nil and Env.movers.gearBox.frame == _G.DaylightHealerAuraGearAnchor)
+    check("heal stats: docked, the mover is set aside", Env.movers.gearBox.suspended == true)
+    Env.settings.gearBox = { dock = "free" }
+    P.GearBoxUpdate()
+    bp, tp = gb._point, gt._point
+    check("heal stats: free, the boxes at the moved spot", Env.movers.gearBox.suspended == false and bp and bp[2] == _G.DaylightHealerAuraGearAnchor
+        and tp and tp[2] == gb2)
+    Env.settings.gearBox = nil
+    P.GearBoxUpdate()
+    -- The tab: Daylight UI's chevron (its fold-tab look), turned toward the panel while open;
+    -- a plain arrow only without that file (the game's font has no "›" or "‹").
+    local ic = rawget(gt, "icon")
+    check("heal stats tab: Daylight UI's chevron", ic and ic._kind == "Texture")
+    if ic then
+        check("heal stats tab: open, the chevron points to fold", ic._rotation and ic._rotation > 0, ic._rotation)
+        Env.settings.gearBox = { open = false }
+        P.GearBoxUpdate()
+        check("heal stats tab: folded, it points to open", ic._rotation and ic._rotation < 0, ic._rotation)
+        Env.settings.gearBox = nil
+        P.GearBoxUpdate()
+    else
+        local plain = rawget(gt, "glyph") and gt.glyph._text
+        check("heal stats tab: without the chevron, a plain arrow", plain == ">" or plain == "<", plain)
+    end
+    -- The tab: hidden until the mouse comes onto the panel, and gone again once it leaves.
+    check("heal stats box: the tab starts hidden", gt._alpha == 0, gt._alpha)
+    local onPanel
+    for _, h in ipairs(entered) do if h[1] == panel and h[2] == "OnEnter" then onPanel = h[3] end end
+    rawset(panel, "IsMouseOver", function() return true end)
+    if onPanel then onPanel(panel) end
+    check("heal stats box: the mouse on the panel shows the tab", gt._alpha == 1, gt._alpha)
+    rawset(panel, "IsMouseOver", function() return false end)
+    for _ = 1, 3 do Env.tick(.1) end
+    check("heal stats box: and it fades once the mouse leaves", gt._alpha == 0, gt._alpha)
+    _G.DaylightEssentialsStats, _G.DaylightEssentialsStatsTab = nil, nil
+    glowey:Hide()
+    P.API.GetFrame = realGetFrame
+    Env.combat = true
+    P.Gear.lastPaint = nil
+    P.GearBoxUpdate()
+    check("heal stats box: left as it was in a fight", P.Gear.lastPaint == nil and gb._shown == true)
+    Env.combat = false
+    Env.settings.gearBox = { enabled = false }
+    P.GearBoxUpdate()
+    check("heal stats box: off in the settings", gb._shown == false and gb2._shown == false and gt._shown == false)
+    Env.settings.gearBox = nil
+    -- A fight ending records it.
+    local before = P.Gear.History().n
+    Env.settings.coach = { enabled = true, where = "anywhere" }
+    P.Coach.ResetBaseline()   -- (the meter's Current session starts fresh with a fight)
+    Env.combat = true
+    Env.fire("PLAYER_REGEN_DISABLED")
+    Env.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g1", 10965)
+    for _ = 1, 20 do Env.tick(1) end
+    Env.combat = false
+    Env.fire("PLAYER_REGEN_ENABLED")
+    Env.runTimers()
+    check("gear: a fight that ends joins your history", P.Gear.History().n == before + 1, P.Gear.History().n - before)
+    Env.settings.coach = nil
+    -- /dui aura gear: the numbers and where they came from.
+    local n0 = #(Env.printed or {})
+    Env.commands.aura("gear")
+    local saidGear = false
+    for i = n0 + 1, #(Env.printed or {}) do if Env.printed[i]:find("Best case 665 HPS", 1, true) then saidGear = true end end
+    check("/dui aura gear: says the best case and its inputs", saidGear)
+    -- Prayer of Mending: the meter's id has no cost; the spellbook's spell of that name has the
+    -- cost and the tooltip, and every jump heals. A shield counts what it absorbs.
+    local realTab, realItem, realCost2, realName4 = GetSpellTabInfo, GetSpellBookItemName, C_Spell.GetSpellPowerCost, C_Spell.GetSpellName
+    local realDesc4 = C_Spell.GetSpellDescription
+    GetSpellTabInfo = function() return "General", nil, 0, 2 end
+    GetSpellBookItemName = function(i)
+        if i == 1 then return "Prayer of Mending", "Rank 1", 33076 end
+        if i == 2 then return "Power Word: Shield", "Rank 9", 10901 end
+    end
+    C_Spell.GetSpellName = function(id) if id == 1313381 or id == 33076 then return "Prayer of Mending" end return realName4(id) end
+    C_Spell.GetSpellPowerCost = function(id)
+        if id == 33076 then return { { type = 0, cost = 300 } } end
+        if id == 10901 then return { { type = 0, cost = 500 } } end
+        return realCost2(id)
+    end
+    C_Spell.GetSpellDescription = function(id)
+        if id == 33076 then return "Places a spell on the target that heals them for 800 the next time they take damage. Jumps up to 5 times." end
+        if id == 10901 then return "Draws on the soul of the party member to shield them, absorbing 1,000 damage. Lasts 30 sec." end
+        return realDesc4(id)
+    end
+    local pom = P.Gear.BestCase({ [1313381] = 1 }, { crit = 0 })
+    check("gear: Prayer of Mending from the spellbook's spell: every jump heals",
+        pom and pom.heals[1].id == 33076 and pom.heals[1].amount == 4000 and pom.heals[1].cost == 300 and math.floor(pom.hps + .5) == 2667,
+        pom and (pom.heals[1].id .. " " .. pom.heals[1].amount .. " " .. pom.heals[1].cost))
+    local sh = P.Gear.HealOf(10901)
+    check("gear: a shield counts what it absorbs", sh and sh.absorb and sh.amount == 1000)
+    local shb = P.Gear.BestCase({ [10901] = 1 }, { crit = 50 })
+    check("gear: a shield doesn't crit, and gets a tenth of +healing", shb and math.floor(shb.hps + .5) == 667 and ("%.2f"):format(shb.per10) == "0.67",
+        shb and shb.hps)
+    -- Its tooltip not saying how many jumps: what it healed a cast in your fights.
+    C_Spell.GetSpellDescription = function(id)
+        if id == 33076 then return "Places a spell on the target that heals them for 800 the next time they take damage." end
+        return realDesc4(id)
+    end
+    local keepF = DaylightHealerAurasRunDB.gear.fights
+    DaylightHealerAurasRunDB.gear.fights = { { hps = 100, casts = { [1313381] = 2 }, healed = { [1313381] = 5000 } } }
+    local pom2 = P.Gear.BestCase({ [1313381] = 1 }, { crit = 0 })
+    check("gear: jumps unknown, the heal a cast from your fights", pom2 and pom2.heals[1].seen and pom2.heals[1].amount == 2500, pom2 and pom2.heals[1].amount)
+    DaylightHealerAurasRunDB.gear.fights = keepF
+    GetSpellTabInfo, GetSpellBookItemName, C_Spell.GetSpellPowerCost, C_Spell.GetSpellName = realTab, realItem, realCost2, realName4
+    C_Spell.GetSpellDescription = realDesc4
+    -- Hidden numbers mid-fight: no error.
+    GetSpellBonusHealing = function() return Env.SECRET end
+    local okS = pcall(P.Gear.Stats)
+    check("gear: hidden stats don't error", okS)
+    GetSpellBonusHealing, GetSpellCritChance, UnitStat = nil, nil, nil
+    C_Spell.GetSpellInfo, C_Spell.GetSpellDescription, C_Spell.GetSpellName = realInfo, realDesc2, realName3
+    Env.manaMax, Env.regenCasting = nil, nil
+    Env.settings.coachWidget, Env.meter = nil, nil
+    DaylightHealerAurasRunDB.gear = nil
 end
 
 realPrint(("%d passed, %d failed\n"):format(passed, failed))

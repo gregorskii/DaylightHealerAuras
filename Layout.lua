@@ -535,12 +535,14 @@ local function Inside(entry)
         -- The tops of the letters face the character: a quarter turn clockwise on the left (the
         -- game turns clockwise for a positive angle), counterclockwise on the right. Turned text
         -- draws off its box's middle toward the letters' tops: measured in game, 4.5 px at an 11 px
-        -- font, so it's taken back in proportion to the size.
+        -- font, so it's taken back in proportion to the size. The game turns it about the bottom of
+        -- its box, not the middle, so it also rises by the same amount on either side (seen in game:
+        -- the number hugging the plates above its gap); that's taken back too.
         local dir = entry.pos == "left" and -1 or 1
         local bow = panel.colBow or panel.bow or 9
         local ok, _, size = pcall(label.GetFont, label)
         local shift = (ok and type(size) == "number" and size or 11) * 4.5 / 11
-        label:SetPoint("CENTER", entry.body, "CENTER", dir * (bow / 2 + shift), 0)
+        label:SetPoint("CENTER", entry.body, "CENTER", dir * (bow / 2 + shift), -shift)
         P.LabelTurn(label, dir < 0 and math.pi / 2 or -math.pi / 2)
     end
 end

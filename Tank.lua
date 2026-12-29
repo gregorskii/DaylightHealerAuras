@@ -34,6 +34,8 @@ local function Make(piece, frameName, M)
         if Bool(Read(UnitExists, "focus")) and not Bool(Read(UnitCanAttack, "player", "focus")) then return "focus" end
     end
 
+    M.Unit = Unit   -- who this piece shows (TankDispel.lua watches the same one)
+
     local function Level(pct)
         if pct <= RED_AT then return "red" end
         if pct <= ORANGE_AT then return "orange" end

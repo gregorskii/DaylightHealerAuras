@@ -28,7 +28,9 @@ HotPredictionDisplay.lua
 Callouts.lua
 Rez.lua
 Cleanse.lua
+TankDispel.lua
 Coach.lua
+Gear.lua
 CoachWidget.lua
 RunSummary.lua
 Preview.lua

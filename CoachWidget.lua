@@ -1311,7 +1311,10 @@ function P.CoachFightReport()
     return { list = list, mix = MixParts(list), mana = mana, ratio = FightRatio(list),
         duration = stats.fight, casting = stats.casting, regen = stats.regen, pushed = stats.pushed,
         stopped = stats.stopped, cleanses = n or 0, cleanseTimes = times, tankLow = P.Tank and P.Tank.lowest,
-        lessons = P.CoachLessons(list), overUnknown = list.overUnknown }
+        lessons = P.CoachLessons(list), overUnknown = list.overUnknown,
+        -- What there was to heal (the group's damage taken) and where: a raid has other healers.
+        taken = Number(fight.taken), absorbed = Number(fight.absorbs),
+        group = P.Bool(P.Read(IsInRaid)) and "raid" or (P.Bool(P.Read(IsInGroup)) and "party" or "solo") }
 end
 -- The window's pieces, for the run's summary to draw with.
 P.CoachParts = { StackBar = function(parent) return StackBar(parent) end, Meter = function(...) return Meter(...) end,
@@ -1403,7 +1406,11 @@ events:SetScript("OnEvent", function(_, event, unit, info, spellID)
             -- The fight joins the run's summary (RunSummary.lua), whatever the window shows.
             if P.RunRecordFight then
                 local ok, report = pcall(P.CoachFightReport)
-                if ok and report then pcall(P.RunRecordFight, report) end
+                if ok and report then
+                    pcall(P.RunRecordFight, report)
+                    if P.GearRecordFight then pcall(P.GearRecordFight, report) end
+                    if P.GearBoxUpdate then pcall(P.GearBoxUpdate) end
+                end
             end
             if After() then
                 P.CoachWindowPop()

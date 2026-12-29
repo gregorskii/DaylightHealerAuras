@@ -1,6 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.3-alpha] - 2026-12-28
+
+- **Tank dispel alert:** when the tank is stunned, feared, asleep, polymorphed or charmed by something you can remove, a big icon of it pops up beside the tank's arc, glowing in its debuff color with DISPEL under it, and a sound plays (the second tank gets its own). Click it to remove it: left click casts your first cleanse on the tank, right click your second, as on the cleanse squares. It uses the game's own aura display with its crowd-control filter, so it works in a fight. Tank > Dispel alert and Dispel alert sound turn it off; `/dui aura debug` says what it's watching.
+
+- **Heal Stats beside the minimap: Gear and Targets.** Two small boxes beside the minimap, docked the way Glowey's Essentials stat box docks (against the minimap panel's left edge, bottoms level, growing up and out) and just left of that box or its tab; their own opener sits just above Glowey's tab and rides the boxes' outer edge while they're out, showing only while you point at the panel or the boxes. Or set Position to Free and put them anywhere with /dui unlock. **Gear:** your healing, crit, MP5 while casting and mana, the best case that gear could heal (your own mix of heals cast without a pause, nothing overhealed) how long your mana lasts doing it, and what your mana sustains over a fight as long as yours; point at it for what +10 healing, +1% crit and +5 MP5 are worth to you. **Targets:** targets only for what you control: healing per mana (the best case less 20% overheal) and overheal under 20%, green on target and amber off it, with one line on what to work on first. HPS is measured against what there was to heal: its target is 80% of the damage your group took a second (from party and solo fights; a raid shares it among its healers), and the tooltip has that damage, the share you healed, your best fight and, for priests and druids, the raid median for reference (Hyjal Summit, Dec 2026). Before the meter has given any damage taken, HPS shows no target. Casting (instants count a global cooldown each) gets a 70% target only in fights where the tank fell under half; in easy fights it just shows yours, since casting more there only overheals. Heal amounts come from the spell tooltips, which already count your +healing and talents; Prayer of Mending counts every jump and shields what they absorb. Your history starts with the fights your last run summary kept. `/dui aura gear` lists every number and where it came from; the boxes can be turned off in Heal Stats + Coach settings.
+
+- **Side numbers centered in their gaps:** the turned numbers on the left and right of the ring sat high, against the plates above; they're now in the middle of the gap.
+
+- **Cleanse squares solo:** out of a group you get a single square for yourself, so you can clear your own debuffs without BuffTap. "Show when solo" in the Cleanse settings turns it off.
 
 ## [0.3.2-alpha] - 2026-12-27
 

@@ -42,7 +42,9 @@ local function RefreshAll()
     pcall(P.ApplyAlpha)
     pcall(P.RezUpdate)
     pcall(P.CleanseUpdate)
+    if P.TankDispelUpdate then pcall(P.TankDispelUpdate) end
     pcall(P.CoachWindowUpdate)
+    pcall(P.GearBoxUpdate)
     pcall(P.ArrangeLabels)
     pcall(P.UpdateLegend)
 end
@@ -318,6 +320,10 @@ DUI:RegisterModule(P.ID, {
                   default = function() return true end, disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank.stun", label = "Show when stunned",
                   desc = "The arc changes color and says STUNNED (or feared, asleep...) with the seconds left.", disabled = off("tank.enabled") },
+                { type = "toggle", key = "tank.dispel", label = "Dispel alert",
+                  desc = "When the tank is stunned, feared, asleep, polymorphed or charmed by something you can remove, a big icon of it pops up beside the tank's arc, glowing in its debuff color, with DISPEL under it.",
+                  disabled = off("tank.enabled") },
+                { type = "toggle", key = "tank.dispelSound", label = "Dispel alert sound", disabled = function() return P.Get("tank.enabled") == false or P.Get("tank.dispel") == false end },
                 { type = "toggle", key = "tank.flash", label = "Flash when it drops fast", disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank.name", label = "Show the tank's name", disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank2.enabled", label = "Second tank in raids",
@@ -359,6 +365,13 @@ DUI:RegisterModule(P.ID, {
                   hidden = function() return CoachMode() == "off" end },
                 { type = "toggle", key = "runSummary.enabled", label = "Run summary",
                   desc = "When you leave a dungeon or raid after a few fights you healed: the whole run, drawn like the coach, with the tips that came up most. /dui aura run shows the last one again." },
+                { type = "toggle", key = "gearBox.enabled", label = "Heal Stats boxes (Gear and Targets)",
+                  desc = "Beside the minimap, folded with their tab. Gear: your stats and what that gear could heal at best. Targets: your average fight against targets set from it (HPS, healing per mana, casting, overheal), and what to work on first. /dui aura gear lists every number." },
+                { type = "dropdown", key = "gearBox.dock", label = "Heal Stats position",
+                  values = { minimap = "Beside the minimap (as Glowey's stat box docks)", free = "Free: move it with /dui unlock" },
+                  order = { "minimap", "free" },
+                  set = function(v) P.Set("gearBox.dock", v); pcall(P.GearBoxUpdate) end,
+                  hidden = function() return not P.Get("gearBox.enabled") end },
                 { type = "text", label = "/dui aura coach prints the whole last fight." },
             } },
             -- Group --------------------------------------------------------------------------
@@ -373,6 +386,8 @@ DUI:RegisterModule(P.ID, {
                 { type = "toggle", key = "cleanse.enabled", label = "Cleanse squares",
                   desc = "A square for each person in your group or raid. Left-click or right-click one to cast your cleanses on them (a priest's Dispel Magic and Abolish Disease). It lights up with the debuff and its color when they have something you can remove. Move it with /dui unlock." },
                 { type = "toggle", key = "offspec.cleanse", label = "Show when I'm not healing", disabled = off("cleanse.enabled") },
+                { type = "toggle", key = "cleanse.solo", label = "Show when solo",
+                  desc = "Out of a group, a single square for yourself, to clear your own debuffs.", disabled = off("cleanse.enabled") },
                 { type = "slider", key = "cleanse.size", label = "Square size", min = 12, max = 48, step = 1, unit = "px",
                   disabled = off("cleanse.enabled") },
                 { type = "slider", key = "cleanse.perLine", label = "Squares per row", min = 1, max = 40, step = 1,
@@ -456,6 +471,8 @@ local okCmd, cmd = pcall(api.RegisterCommand, "aura", function(rest)
         P.CleanseTestToggle()
     elseif word == "run" then
         P.RunSummaryCommand()
+    elseif word == "gear" then
+        P.GearCommand()
     elseif word == "debug" then
         P.Say(P.Shield.Debug())
         for _, line in ipairs(P.Threat.Debug()) do P.Say(line) end
@@ -464,10 +481,12 @@ local okCmd, cmd = pcall(api.RegisterCommand, "aura", function(rest)
         P.Say("Cleanse squares: " .. tostring(P.cleanseWhy or "not set up yet"))
         P.Say(("Cleanse lights: %d buttons made by the game%s"):format(P.cleanseLit or 0,
             P.cleanseLightErr and (", error adding a slot: " .. P.cleanseLightErr) or ", no errors"))
+        P.Say(("Tank dispel alert: %s; %d icons made by the game%s"):format(tostring(P.tankDispelWhy), P.tankDispelLit or 0,
+            P.tankDispelErr and (", error adding a slot: " .. P.tankDispelErr) or ", no errors"))
     elseif word == "" or word == "options" or word == "config" then
         pcall(P.API.OpenOptions, P.ID .. ".main")
     else
-        P.Say("/dui aura: open the settings. Also: run (the last dungeon or raid's summary), cleanse test (squares light for every debuff type), debug (what the game tells the plugin), coach (the last fight's heal ranks), coach debug.")
+        P.Say("/dui aura: open the settings. Also: run (the last dungeon or raid's summary), gear (your healing stats and where each number comes from), cleanse test (squares light for every debuff type), debug (what the game tells the plugin), coach (the last fight's heal ranks), coach debug.")
     end
 end, "Healer Auras: settings (options, debug)")
 if not okCmd or cmd == false then P.Say("/dui aura is taken by another plugin; use the settings instead.") end

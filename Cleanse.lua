@@ -21,6 +21,7 @@ if P.Plugin.off then return end
 
 P.defaults.cleanse = {
     enabled = true,
+    solo = true,          -- your own square when not in a group
     size = 20,            -- each square, px
     gap = 3,              -- between squares, px
     perLine = 5,          -- squares per row (or per column)
@@ -273,6 +274,7 @@ local function Settings()
         classColors = get("classColors") and true or false,
         idleOpacity = math.max(.05, math.min(1, tonumber(get("idleOpacity")) or .35)),
         filters = get("filters") and true or false,
+        solo = get("solo") and true or false,
     }
 end
 P.CleanseSettings = Settings
@@ -536,7 +538,7 @@ function P.CleanseUpdate()
     if not (P.Healing() or P.Get("offspec.cleanse")) then P.cleanseWhy = "you're not healing (Show when I'm not healing is off)"; Retire(); return end
     if not next(plan) then P.cleanseWhy = "no cleanse spell found among your spells"; Retire(); return end
     if not Build() then P.cleanseWhy = "the game's secure state drivers are missing"; return end
-    P.cleanseWhy = "set up: shows in a group"
+    P.cleanseWhy = (Settings().solo and "set up: shows in a group, and your own square solo" or "set up: shows in a group")
     local s = Settings()
     local w, h = P.CleanseExtent(s)
     anchor:SetSize(w, h)
@@ -624,7 +626,8 @@ function P.CleanseUpdate()
     end
     bar:SetSize(math.max(1, bx - 2), 16)
     pcall(grid.Execute, grid, [[ self:RunAttribute("layout") ]])
-    RegisterStateDriver(grid, "visibility", sample and "show" or "[group] show; hide")
+    -- Solo, just your own square (the roster is only you then), unless that's switched off.
+    RegisterStateDriver(grid, "visibility", (sample or s.solo) and "show" or "[group] show; hide")
     -- The filter bar on the side the grid starts from, in raids.
     bar:ClearAllPoints()
     if s.vdir == 1 then bar:SetPoint("BOTTOM", anchor, "TOP", 0, 4) else bar:SetPoint("TOP", anchor, "BOTTOM", 0, -4) end

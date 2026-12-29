@@ -52,6 +52,10 @@ local function region(kind)
         SetAlpha = function(self, a) self._alpha = a end,
         GetAlpha = function(self) return self._alpha end,
         SetText = function(self, t)
+            -- As the game: text, a number or nothing; anything else is an error.
+            if t ~= nil and type(t) ~= "string" and type(t) ~= "number" and not rawequal(t, SECRET) then
+                error("bad argument #1 to 'SetText' (Usage: self:SetText([text]))", 2)
+            end
             if rawequal(t, SECRET) then self._text = "<secret>" else self._text = t end
         end,
         GetText = function(self) return self._text end,
@@ -206,6 +210,7 @@ DaylightUI = {
         major = 1, minor = 32,
         For = function() return view end,
         Text = function(parent) return parent:CreateFontString() end,
+        Media = function(file) return "Interface\\AddOns\\DaylightUI\\Media\\" .. file end,
         IsUnlocked = function() return Env.unlocked end,
         OpenOptions = function(page) Env.opened = page end,
     },

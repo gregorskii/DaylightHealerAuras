@@ -107,6 +107,23 @@ local function MeterTotal(kindName)
     if ok and type(data) == "table" then return Number(data.totalAmount) end
 end
 
+-- The damage everyone in the meter took (your group: players and pets), added up: what there was
+-- to heal. nil when the meter doesn't say, or says it only as hidden values.
+local function GroupTaken()
+    local DM = C_DamageMeter
+    local kind = Enum and Enum.DamageMeterType and Enum.DamageMeterType.DamageTaken
+    local session = Enum and Enum.DamageMeterSessionType and Enum.DamageMeterSessionType.Current
+    if not (DM and DM.GetCombatSessionFromType and kind and session) then return nil end
+    local ok, data = pcall(DM.GetCombatSessionFromType, session, kind)
+    if not ok or type(data) ~= "table" or type(data.combatSources) ~= "table" then return nil end
+    local sum, any = 0, false
+    for _, src in ipairs(data.combatSources) do
+        local v = Number(src.totalAmount)
+        if v then sum, any = sum + v, true end
+    end
+    return any and sum or nil
+end
+
 local baseline = { spells = {}, absorbs = 0, dispels = 0 }
 local function Since(now, before)
     if not now then return nil end
@@ -133,9 +150,10 @@ function P.Coach.ReadFight()
         end
     end
     table.sort(fight.list, function(a, b) return a.total > b.total end)
-    local absorbs, dispels = MeterTotal("Absorbs"), MeterTotal("Dispels")
+    local absorbs, dispels, taken = MeterTotal("Absorbs"), MeterTotal("Dispels"), GroupTaken()
     fight.absorbs, fight.dispels = Since(absorbs, baseline.absorbs) or 0, Since(dispels, baseline.dispels)
-    baseline = { spells = spells, absorbs = absorbs or 0, dispels = dispels or 0 }
+    fight.taken = Since(taken, baseline.taken)
+    baseline = { spells = spells, absorbs = absorbs or 0, dispels = dispels or 0, taken = taken }
     P.Coach.fight = fight
     return fight, data
 end

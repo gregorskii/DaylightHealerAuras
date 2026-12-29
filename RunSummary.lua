@@ -56,7 +56,8 @@ function P.RunRecordFight(report)
     -- The fight itself too, slimmed to plain numbers, so the coach can step back through the run.
     local slim = { list = {}, mix = {}, mana = {}, lessons = {}, cleanseTimes = {}, overUnknown = report.overUnknown,
         duration = report.duration, casting = report.casting, regen = report.regen, pushed = report.pushed,
-        stopped = report.stopped, cleanses = report.cleanses, tankLow = report.tankLow }
+        stopped = report.stopped, cleanses = report.cleanses, tankLow = report.tankLow,
+        taken = report.taken, absorbed = report.absorbed, group = report.group }
     for _, e in ipairs(report.list) do
         slim.list[#slim.list + 1] = { id = e.id, name = e.name, icon = e.icon, total = e.total, over = e.over, casts = e.casts }
     end

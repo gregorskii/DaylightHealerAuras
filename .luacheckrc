@@ -13,13 +13,13 @@ files["Shield.lua"] = { ignore = { "421", "431" } }
 globals = { "DaylightHealerAurasRunDB", "SLASH_DAYLIGHTHEALERAURAHOT1", "SlashCmdList" }
 
 -- What it reads: the WoW client and Daylight UI.
-read_globals = { "GetPartyAssignment", "time", "GetInstanceInfo", "GameTooltip", "IsLoggedIn", "RegisterStateDriver", "UnregisterStateDriver", "GetRaidRosterInfo", "GetNumSubgroupMembers",
+read_globals = { "GetPartyAssignment", "time", "GetInstanceInfo", "GameTooltip", "IsLoggedIn", "SOUNDKIT", "PlaySound", "RegisterStateDriver", "UnregisterStateDriver", "GetRaidRosterInfo", "GetNumSubgroupMembers",
 	"DaylightUI", "Enum", "C_UnitAuras", "C_Timer", "C_Secrets", "C_CombatText", "C_EventUtils", "C_StringUtil",
 	"CreateFrame", "GetTime", "UIParent", "issecretvalue", "issecrettable", "canaccesstable",
 	"IsModifiedClick", "UnitFullName", "UnitName", "GetUnitName", "UnitIsUnit", "UnitIsDeadOrGhost", "UnitGetTotalAbsorbs",
 	"UnitExists", "UnitCanAttack", "UnitAffectingCombat", "UnitDetailedThreatSituation", "UnitThreatSituation", "UnitGroupRolesAssigned",
 	"IsInGroup", "IsInInstance", "IsInRaid", "GetNumGroupMembers", "InCombatLockdown",
-	"UnitPower", "UnitPowerMax", "UnitPowerPercent", "UnitHealth", "UnitHealthPercent", "UnitGetIncomingHeals", "C_LossOfControl", "GetSpellPowerCost", "GetManaRegen", "SendChatMessage", "C_DamageMeter", "GetSpellSubtext", "GetNumSpellTabs", "GetNumTalentTabs", "GetTalentTabInfo", "GetSpellTabInfo", "GetSpellBookItemName", "GetSpellBookItemInfo", "UnitClass", "UnitHasIncomingResurrection", "UnitIsGhost", "C_CurveUtil", "CreateColor", "CurveConstants",
+	"UnitPower", "UnitPowerMax", "UnitStat", "GetSpellBonusHealing", "GetSpellCritChance", "GetSpellInfo", "GetSpellDescription", "UnitPowerPercent", "UnitHealth", "UnitHealthPercent", "UnitGetIncomingHeals", "C_LossOfControl", "GetSpellPowerCost", "GetManaRegen", "SendChatMessage", "C_DamageMeter", "GetSpellSubtext", "GetNumSpellTabs", "GetNumTalentTabs", "GetTalentTabInfo", "GetSpellTabInfo", "GetSpellBookItemName", "GetSpellBookItemInfo", "UnitClass", "UnitHasIncomingResurrection", "UnitIsGhost", "C_CurveUtil", "CreateColor", "CurveConstants",
 	-- HoT prediction (ported from HALO)
 	"C_ChatInfo", "C_Spell", "C_SpellBook", "EventUtil", "geterrorhandler", "GetNormalizedRealmName", "GetServerTime",
 	"GetSpellDescription", "GetSpellInfo", "IsPlayerSpell", "IsSpellKnown", "LE_PARTY_CATEGORY_INSTANCE",
