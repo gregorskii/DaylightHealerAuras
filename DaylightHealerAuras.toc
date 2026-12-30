@@ -29,6 +29,7 @@ Callouts.lua
 Rez.lua
 Cleanse.lua
 TankDispel.lua
+Mending.lua
 Coach.lua
 Gear.lua
 CoachWidget.lua

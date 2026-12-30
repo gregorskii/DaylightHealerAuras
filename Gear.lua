@@ -390,8 +390,10 @@ local anchor   -- the free spot: Daylight UI's mover places it (/dui unlock)
 
 local TARGET_CAST, TARGET_OVER = .7, .2
 P.Gear.TARGET_CAST, P.Gear.TARGET_OVER = TARGET_CAST, TARGET_OVER
-local box, box2, tab   -- box: Gear (nearest the corner); box2: Targets
-local ROW_H, BOX_W, PAD, TITLE_H, GAP = 18, 200, 8, 16, 6
+local box, tab   -- box: Gear on top, Targets under it, in one panel
+local ROW_H, BOX_W, PAD, TITLE_H, GAP = 18, 230, 9, 16, 6
+local COL_T, CELL_GAP = 52, 14   -- the target column's width; the gap between the stat grid's two columns
+local LABEL_W, VALUE_W, BAR_H = 74, 44, 6   -- a bar line: its label, its value, and the bar between
 local AMBER = { 1, .65, .25 }
 local GOLD, GREEN, DIM = { 1, .82, .35 }, { .45, .85, .55 }, { .7, .7, .75 }
 P.Gear.lastPaint = nil   -- what the boxes say, for the tests: { gear = { { label, value } }, targets = { { label, you, target } }, focus }
@@ -428,22 +430,19 @@ function P.GearBoxPlace()
     local host = Host()
     tab:ClearAllPoints()
     box:ClearAllPoints()
-    box2:ClearAllPoints()
     -- Free: where you put it with /dui unlock (the boxes out from the spot's right side, the tab
     -- on their outer edge, or alone on the spot when folded).
     local free = P.Get("gearBox.dock") == "free"
     pcall(api.SuspendMover, "gearBox", not free)
     if free then
         box:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, 0)
-        box2:SetPoint("TOPRIGHT", box, "TOPLEFT", -GAP, 0)
-        if P.Get("gearBox.open") then tab:SetPoint("TOPRIGHT", box2, "TOPLEFT", -2, 0)
+        if P.Get("gearBox.open") then tab:SetPoint("TOPRIGHT", box, "TOPLEFT", -2, 0)
         else tab:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, 0) end
         return
     end
     if not host then
         tab:SetPoint("RIGHT", UIParent, "RIGHT", -4, 120)
         box:SetPoint("BOTTOMRIGHT", tab, "BOTTOMLEFT", -2, 0)
-        box2:SetPoint("BOTTOMRIGHT", box, "BOTTOMLEFT", -GAP, 0)
         return
     end
     local hl, hb = Span(host)
@@ -469,12 +468,11 @@ function P.GearBoxPlace()
     if gb and hb and gb < hb + TAB_H and gt > hb then ty = gt - hb + GAP end
     -- The boxes: flush against the panel, bottoms level with its, growing up; just left of
     -- Glowey's tab or box where they'd meet.
-    local tall = math.max(Edge(box, "GetHeight") or 0, Edge(box2, "GetHeight") or 0, TAB_H)
+    local tall = math.max(Edge(box, "GetHeight") or 0, TAB_H)
     local out = far(0, tall)
     box:SetPoint("BOTTOMRIGHT", host, "BOTTOMLEFT", -DOCK_GAP - (out > 0 and out + GAP or 0), 0)
-    box2:SetPoint("BOTTOMRIGHT", box, "BOTTOMLEFT", -GAP, 0)
     if open then
-        tab:SetPoint("BOTTOMRIGHT", box2, "BOTTOMLEFT", -2, 0)          -- open: on the outer edge
+        tab:SetPoint("BOTTOMRIGHT", box, "BOTTOMLEFT", -2, 0)          -- open: on the outer edge
     else
         tab:SetPoint("BOTTOMRIGHT", host, "BOTTOMLEFT", -DOCK_GAP, ty) -- folded: flush, at the corner
     end
@@ -495,8 +493,7 @@ function P.Gear.Where()
     at("buffs", Read(P.API.GetFrame, "buffs"))
     at("Glowey box", _G.DaylightEssentialsStats)
     at("Glowey tab", _G.DaylightEssentialsStatsTab)
-    at("Gear", box)
-    at("Targets", box2)
+    at("Heal Stats", box)
     at("tab", tab)
     return out
 end
@@ -504,7 +501,7 @@ end
 -- The tab shows while the mouse is on the panel, the box or the tab, and fades once it leaves.
 local watching = false
 local function Near()
-    for _, f in ipairs({ tab, box, box2, Host() }) do
+    for _, f in ipairs({ tab, box, Host() }) do
         if Shown(f) and f.IsMouseOver then
             local ok, over = pcall(f.IsMouseOver, f)
             if ok and over == true then return true end
@@ -512,8 +509,10 @@ local function Near()
     end
     return false
 end
+local TAB_REST = 0   -- the tab at rest: hidden; it shows while you point at the panel, as Glowey's does
 local function FadeTab(alpha)
     if not tab then return end
+    if alpha == 0 then alpha = TAB_REST end
     if not pcall(P.API.Fade, tab, alpha, "FAST") then tab:SetAlpha(alpha) end
 end
 local watcher = CreateFrame("Frame")
@@ -537,24 +536,62 @@ local function HoverStart()
 end
 P.GearTabHover = HoverStart
 local hooked, placeHooked = {}, {}
-local function HookHover(f)
-    if type(f) ~= "table" or hooked[f] or not f.HookScript then return end
-    if pcall(f.HookScript, f, "OnEnter", HoverStart) then hooked[f] = true end
+-- The frame and what's in it (the minimap, its data texts), a few levels down: a parent takes no
+-- OnEnter while the mouse is on a child, so the children too, as Glowey's tab does. Only frames
+-- that already take the mouse (hooking one that doesn't can turn its mouse on and steal clicks),
+-- and none that's protected in a fight (it waits for the next pass).
+local function TakesMouse(f)
+    local ok, on = pcall(f.IsMouseMotionEnabled or f.IsMouseEnabled, f)
+    if ok and on == true then return true end
+    ok, on = pcall(f.IsMouseEnabled, f)
+    return ok and on == true
+end
+local function HookHover(f, depth)
+    depth = depth or 0
+    if type(f) ~= "table" or hooked[f] or type(f.HookScript) ~= "function" then return end
+    if P.Fighting() then return end
+    hooked[f] = true
+    if TakesMouse(f) then pcall(f.HookScript, f, "OnEnter", HoverStart) end
+    if depth < 3 and type(f.GetChildren) == "function" then
+        local kids = { pcall(f.GetChildren, f) }
+        if kids[1] then
+            for i = 2, #kids do HookHover(kids[i], depth + 1) end
+        end
+    end
 end
 
--- A row: its label on the left, a value on the right, and (Targets) the target beside it.
-local function Row(b, i)
-    if b.rows[i] then return b.rows[i] end
+-- A line: its label on the left, a value on the right, and (Targets) the target beside it.
+local lineSets = {}   -- [panel] = { [set] = { lines } }
+local function Lines(b, set)
+    lineSets[b] = lineSets[b] or {}
+    lineSets[b][set] = lineSets[b][set] or {}
+    return lineSets[b][set]
+end
+local function Line(b, set, i)
+    local list = Lines(b, set)
+    if list[i] then return list[i] end
     local r = CreateFrame("Frame", nil, b)
-    r:SetSize(BOX_W - 2 * PAD, ROW_H)
+    r:SetHeight(ROW_H)
     r.label = P.API.Text(r, "body", "LEFT")
     r.label:SetPoint("LEFT", 0, 0)
     r.target = P.API.Text(r, "body", "RIGHT")
     r.target:SetPoint("RIGHT", 0, 0)
-    r.target:SetWidth(48)
+    r.target:SetWidth(COL_T)
     r.value = P.API.Text(r, "body", "RIGHT")
     r.value:SetPoint("RIGHT", 0, 0)
-    b.rows[i] = r
+    -- The bar: a track, the fill, and a tick at the target.
+    r.track = r:CreateTexture(nil, "BACKGROUND")
+    r.track:SetPoint("LEFT", r, "LEFT", LABEL_W, 0)
+    r.track:SetPoint("RIGHT", r, "RIGHT", -VALUE_W - 6, 0)
+    r.track:SetHeight(BAR_H)
+    r.track:SetColorTexture(1, 1, 1, .08)
+    r.fill = r:CreateTexture(nil, "ARTWORK")
+    r.fill:SetPoint("LEFT", r.track, "LEFT", 0, 0)
+    r.fill:SetHeight(BAR_H)
+    r.tick = r:CreateTexture(nil, "OVERLAY")
+    r.tick:SetSize(2, BAR_H + 6)
+    r.tick:SetColorTexture(1, 1, 1, .85)
+    list[i] = r
     return r
 end
 
@@ -562,7 +599,9 @@ local function HPS(v) return tostring(math.floor(v + .5)) end
 local function PctText(v) return ("%d%%"):format(math.floor(v * 100 + .5)) end
 
 local function GearTip(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetOwner(self, "ANCHOR_NONE")
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
     GameTooltip:SetText("Gear", 1, 1, 1)
     GameTooltip:AddLine("Your stats from your gear, and what that gear could heal at best.", .8, .8, .8, true)
     local best = P.Gear.Best()
@@ -583,7 +622,9 @@ local function GearTip(self)
 end
 
 local function TargetsTip(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetOwner(self, "ANCHOR_NONE")
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", -4, 0)
     GameTooltip:SetText("Targets", 1, 1, 1)
     GameTooltip:AddLine("You (your average fight) against targets for what you control. HPS's target is "
         .. math.floor(TARGET_COVER * 100) .. "% of the damage your group took (party and solo fights; a raid shares it among its healers). Heal per mana's is your gear's best case less "
@@ -617,29 +658,46 @@ local function TargetsTip(self)
     GameTooltip:Show()
 end
 
-local function MakeBox(name, title, tip)
+-- A part of the panel that shows its own tooltip while pointed at.
+local function Hit(b, tip)
+    local h = CreateFrame("Frame", nil, b)
+    h:EnableMouse(true)
+    h:SetScript("OnEnter", function(self) HoverStart(); tip(self) end)
+    h:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return h
+end
+
+local function Head(b, text, justify)
+    local t = P.API.Text(b, "small", justify or "LEFT")
+    t:SetText(text)
+    t:SetTextColor(.55, .55, .6)
+    return t
+end
+
+-- One panel: GEAR (your stats in a grid, then what they could heal), a rule, then TARGETS
+-- (you against each target) and the line on what to work on first.
+local function MakeBox(name)
     local b = CreateFrame("Frame", name, UIParent)
     b:SetWidth(BOX_W)
     pcall(P.API.Skin, b, { window = true })
     b:EnableMouse(true)
-    b:SetScript("OnEnter", function(self) HoverStart(); tip(self) end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    b.rows = {}
-    b.title = P.API.Text(b, "small", "LEFT")
+    b:SetScript("OnEnter", HoverStart)
+    b.gearHit = Hit(b, GearTip)
+    b.targetsHit = Hit(b, TargetsTip)
+    b.title = Head(b, "GEAR")
     b.title:SetPoint("TOPLEFT", b, "TOPLEFT", PAD, -PAD + 2)
-    b.title:SetText(title)
-    b.title:SetTextColor(.55, .55, .6)
-    -- Targets: "you" and "target" over their columns.
-    b.headYou = P.API.Text(b, "small", "RIGHT")
-    b.headYou:SetPoint("TOPRIGHT", b, "TOPRIGHT", -PAD - 56, -PAD + 2)
-    b.headYou:SetTextColor(.55, .55, .6)
-    b.headTarget = P.API.Text(b, "small", "RIGHT")
-    b.headTarget:SetPoint("TOPRIGHT", b, "TOPRIGHT", -PAD, -PAD + 2)
-    b.headTarget:SetTextColor(.55, .55, .6)
+    b.rule = b:CreateTexture(nil, "ARTWORK")
+    b.rule:SetHeight(1)
+    b.rule:SetColorTexture(1, 1, 1, .1)
+    b.section = Head(b, "TARGETS")
+    b.headYou = Head(b, "you", "RIGHT")
+    b.headTarget = Head(b, "target", "RIGHT")
     b.focus = P.API.Text(b, "small", "LEFT")
     b.focus:SetWidth(BOX_W - 2 * PAD)
     b.focus:SetTextColor(1, .65, .25)
     b.focus:SetWordWrap(false)
+    b.measure = P.API.Text(b, "body", "LEFT")   -- measures labels, never shown
+    b.measure:Hide()
     return b
 end
 
@@ -691,57 +749,154 @@ local function Build()
     tab:SetScript("OnEnter", function(self)
         HoverStart()
         PaintTab(true)
-        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        -- Beside the tab, centered on it, as Glowey's tab shows its tip.
+        GameTooltip:SetOwner(self, "ANCHOR_NONE")
+        GameTooltip:ClearAllPoints()
+        GameTooltip:SetPoint("RIGHT", self, "LEFT", -4, 0)
         GameTooltip:SetText(P.Get("gearBox.open") and "Fold Heal Stats Away" or "Show Heal Stats", 1, 1, 1)
         GameTooltip:Show()
     end)
     tab:SetScript("OnLeave", function() GameTooltip:Hide(); PaintTab(false) end)
-    tab:SetAlpha(0)
+    tab:SetAlpha(TAB_REST)
+    -- Shown with the mouse already near (after a fold or a /reload): show it now.
+    tab:HookScript("OnShow", function() if Near() then HoverStart() end end)
     anchor = CreateFrame("Frame", "DaylightHealerAuraGearAnchor", UIParent)
-    anchor:SetSize(2 * BOX_W + GAP, 130)
+    anchor:SetSize(BOX_W, 260)
     anchor:SetPoint("TOPRIGHT", UIParent, "RIGHT", -300, 200)
     pcall(api.RegisterMover, anchor, "gearBox", "Healer Auras: Heal Stats", { "TOPRIGHT", UIParent, "RIGHT", -300, 200 },
         { page = P.ID .. ".main", setting = "gearBox.enabled" })
-    box = MakeBox("DaylightHealerAuraGearBox", "GEAR", GearTip)
-    box2 = MakeBox("DaylightHealerAuraTargetsBox", "TARGETS", TargetsTip)
-    box2.headYou:SetText("you")
-    box2.headTarget:SetText("target")
+    box = MakeBox("DaylightHealerAuraGearBox")
 end
 
 
--- Fills a box with { label, value, target, labelColor, valueColor } lines and an optional focus
--- line under them; sizes it.
-local function Fill(b, lines, focus)
-    local top = PAD + TITLE_H
-    for i, l in ipairs(lines) do
-        local r = Row(b, i)
-        r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", b, "TOPLEFT", PAD, -top - (i - 1) * ROW_H)
-        r.label:SetText(l[1])
-        local lc = l[4] or DIM
-        r.label:SetTextColor(lc[1], lc[2], lc[3])
+-- Paints a line from { label, value, target, labelColor, valueColor }.
+local function Paint(r, l, labelW)
+    labelW = labelW or LABEL_W
+    r.label:SetText(l[1])
+    local lc = l[4] or DIM
+    r.label:SetTextColor(lc[1], lc[2], lc[3])
+    r.value:ClearAllPoints()
+    r.value:SetPoint("RIGHT", r, "RIGHT", type(l[3]) == "string" and -(COL_T + 4) or 0, 0)
+    r.value:SetText(l[2])
+    local vc = l[5] or { 1, 1, 1 }
+    r.value:SetTextColor(vc[1], vc[2], vc[3])
+    local m = l[6]
+    r.track:SetShown(m and true or false)
+    r.fill:SetShown(m and (m.fill or 0) > 0 or false)
+    r.tick:SetShown(m and m.tick and true or false)
+    if m then
+        -- A bar in place of the numbers: the value stays at the end, the target is the tick.
+        r.target:SetText("")
         r.value:ClearAllPoints()
-        r.value:SetPoint("RIGHT", r, "RIGHT", type(l[3]) == "string" and -56 or 0, 0)
-        r.value:SetText(l[2])
-        local vc = l[5] or { 1, 1, 1 }
-        r.value:SetTextColor(vc[1], vc[2], vc[3])
+        r.value:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+        r.track:ClearAllPoints()
+        r.track:SetPoint("LEFT", r, "LEFT", labelW, 0)
+        r.track:SetPoint("RIGHT", r, "RIGHT", -VALUE_W - 6, 0)
+        local w = (r:GetWidth() or 0) - labelW - VALUE_W - 6
+        local function at(f) return math.max(0, math.min(1, f or 0)) * math.max(w, 0) end
+        local fc = m.color or vc
+        r.fill:SetColorTexture(fc[1], fc[2], fc[3], .9)
+        r.fill:SetWidth(math.max(1, at(m.fill)))
+        if m.tick then
+            r.tick:ClearAllPoints()
+            r.tick:SetPoint("CENTER", r.track, "LEFT", at(m.tick), 0)
+        end
+    else
         r.target:SetText(type(l[3]) == "string" and l[3] or "")
         r.target:SetTextColor(.6, .6, .65)
-        r:Show()
     end
-    for i = #lines + 1, #b.rows do b.rows[i]:Hide() end
-    local h = top + #lines * ROW_H
+    r:Show()
+end
+
+-- Fills the panel: the first four gear lines (your stats) as a two-column grid, the rest of them
+-- as lines, a rule, the targets with their headings, and the focus line; sizes it.
+local GRID = 4
+local function Fill(b, gear, targets, focus)
+    local inner = BOX_W - 2 * PAD
+    -- The bars start past the longest label of a line that has one, the same for every bar.
+    local labelW = LABEL_W
+    for _, set in ipairs({ gear, targets }) do
+        for _, l in ipairs(set) do
+            if l[6] then
+                b.measure:SetText(l[1])
+                local ok, w = pcall(b.measure.GetStringWidth, b.measure)
+                w = ok and Number(w) or 0
+                if w + 10 > labelW then labelW = math.ceil(w + 10) end
+            end
+        end
+    end
+    local cw = (inner - CELL_GAP) / 2
+    local y = PAD + TITLE_H
+    local n = math.min(GRID, #gear)
+    for i = 1, n do
+        local r = Line(b, "haCells", i)
+        r:SetWidth(cw)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", b, "TOPLEFT", PAD + ((i - 1) % 2) * (cw + CELL_GAP), -y - math.floor((i - 1) / 2) * ROW_H)
+        Paint(r, gear[i])
+    end
+    for i = n + 1, #Lines(b, "haCells") do Lines(b, "haCells")[i]:Hide() end
+    y = y + math.ceil(n / 2) * ROW_H + 4
+    local rest = 0
+    for i = GRID + 1, #gear do
+        rest = rest + 1
+        local r = Line(b, "haRows", rest)
+        r:SetWidth(inner)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", b, "TOPLEFT", PAD, -y - (rest - 1) * ROW_H)
+        Paint(r, gear[i], labelW)
+    end
+    for i = rest + 1, #Lines(b, "haRows") do Lines(b, "haRows")[i]:Hide() end
+    y = y + rest * ROW_H + 6
+    b.gearHit:ClearAllPoints()
+    b.gearHit:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+    b.gearHit:SetSize(BOX_W, y)
+    local split = y
+    b.rule:ClearAllPoints()
+    b.rule:SetPoint("TOPLEFT", b, "TOPLEFT", PAD, -y)
+    b.rule:SetPoint("TOPRIGHT", b, "TOPRIGHT", -PAD, -y)
+    y = y + 7
+    -- Bars carry the target as their tick; a target column only when some line has none.
+    local column = false
+    for _, l in ipairs(targets) do if not l[6] and type(l[3]) == "string" and l[3] ~= "—" then column = true end end
+    b.headTarget:SetText(column and "target" or "| target")
+    b.headYou:SetShown(column)
+    for _, t in ipairs({ { b.section, "TOPLEFT", PAD }, { b.headYou, "TOPRIGHT", -PAD - COL_T - 4 }, { b.headTarget, "TOPRIGHT", -PAD } }) do
+        t[1]:ClearAllPoints()
+        t[1]:SetPoint(t[2], b, t[2], t[3], -y)
+    end
+    y = y + TITLE_H
+    for i, l in ipairs(targets) do
+        local r = Line(b, "haTargets", i)
+        r:SetWidth(inner)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", b, "TOPLEFT", PAD, -y - (i - 1) * ROW_H)
+        Paint(r, l, labelW)
+    end
+    for i = #targets + 1, #Lines(b, "haTargets") do Lines(b, "haTargets")[i]:Hide() end
+    y = y + #targets * ROW_H
     b.focus:ClearAllPoints()
     if focus then
-        b.focus:SetPoint("TOPLEFT", b, "TOPLEFT", PAD, -h - 4)
+        b.focus:SetPoint("TOPLEFT", b, "TOPLEFT", PAD, -y - 4)
         b.focus:SetText(focus)
         b.focus:Show()
-        h = h + ROW_H
+        y = y + ROW_H + 2
     else
         b.focus:Hide()
     end
-    b:SetHeight(h + PAD)
+    b:SetHeight(y + PAD)
+    b.targetsHit:ClearAllPoints()
+    b.targetsHit:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -split)
+    b.targetsHit:SetSize(BOX_W, y + PAD - split)
 end
+
+-- A bar for you against a target, scaled so both fit with room past the larger.
+local function Against(you, target)
+    local top = math.max(you or 0, target or 0) * 1.25
+    if top <= 0 then return nil end
+    return { fill = (you or 0) / top, tick = target and target / top }
+end
+P.Gear.Against = Against
 
 -- Targets: { lines, focus } from the best case and your fights. Each line: you against its target,
 -- green when on it, amber when not. Only what you control gets a target:
@@ -754,9 +909,10 @@ end
 local WHITE = { 1, 1, 1 }
 function P.Gear.Targets(best, hist)
     local lines, gaps = {}, {}
-    local function line(label, you, target, good, youText, targetText, gap)
+    -- meter: { fill, tick } from 0 to 1 along the bar, or nil for no bar.
+    local function line(label, you, target, good, youText, targetText, gap, meter)
         local c = (you == nil) and DIM or (good == nil and WHITE) or (good and GREEN or AMBER)
-        lines[#lines + 1] = { label, you and youText or "—", targetText, DIM, c }
+        lines[#lines + 1] = { label, you and youText or "—", targetText, DIM, c, meter }
         if you ~= nil and good == false and gap then gaps[#gaps + 1] = gap end
     end
     local eff = 1 - TARGET_OVER
@@ -767,7 +923,7 @@ function P.Gear.Targets(best, hist)
         line("HPS", you, tHps, you >= tHps, HPS(you), HPS(tHps),
             { size = 1 - (hist.cover or you / need) / TARGET_COVER, short = "Focus: heal more of it",
                 advice = ("Healing: you healed %s of the damage your group took (%s a second); aim for %s. Keep a HoT or shield on whoever's taking damage, and start heals as it lands."):format(
-                    PctText(hist.cover or you / need), HPS(need), PctText(TARGET_COVER)) })
+                    PctText(hist.cover or you / need), HPS(need), PctText(TARGET_COVER)) }, Against(you, tHps))
     elseif best or hist then
         local you = hist and hist.average
         line("HPS", you, nil, nil, you and HPS(you), "—")
@@ -777,21 +933,24 @@ function P.Gear.Targets(best, hist)
         local you = hist and hist.ratio
         line("Heal / mana", you, tHpm, you and you >= tHpm, you and ("%.1f"):format(you), ("%.1f"):format(tHpm),
             you and { size = 1 - you / tHpm, short = "Focus: heal per mana",
-                advice = ("Healing per mana: %.1f for a target of %.1f. When a big rank overheals, the next rank down does the job for less."):format(you, tHpm) })
+                advice = ("Healing per mana: %.1f for a target of %.1f. When a big rank overheals, the next rank down does the job for less."):format(you, tHpm) },
+            Against(you, tHpm))
     end
     local pressed = hist and hist.castPressed
     if pressed then
         line("Casting", pressed, TARGET_CAST, pressed >= TARGET_CAST, PctText(pressed), PctText(TARGET_CAST),
             { size = 1 - pressed / TARGET_CAST, short = "Focus: heal sooner",
-                advice = ("Casting: in fights where the tank fell under %d%%, you cast %s of the fight; aim for %s. Start the next heal as the tank takes damage, and keep a HoT or shield on them."):format(PRESSED, PctText(pressed), PctText(TARGET_CAST)) })
+                advice = ("Casting: in fights where the tank fell under %d%%, you cast %s of the fight; aim for %s. Start the next heal as the tank takes damage, and keep a HoT or shield on them."):format(PRESSED, PctText(pressed), PctText(TARGET_CAST)) },
+            { fill = pressed, tick = TARGET_CAST })
     else
         local castYou = hist and hist.castShare
-        line("Casting", castYou, nil, nil, castYou and PctText(castYou), "—")
+        line("Casting", castYou, nil, nil, castYou and PctText(castYou), "—", nil, castYou and { fill = castYou })
     end
     local overYou = hist and hist.overShare
     line("Overheal", overYou, TARGET_OVER, overYou and overYou <= TARGET_OVER, overYou and PctText(overYou), "<" .. PctText(TARGET_OVER),
         overYou and { size = (overYou - TARGET_OVER) / TARGET_OVER / 2, short = "Focus: less overheal",
-            advice = ("Overheal: %s for a target under %s. Let a heal land before casting the next, and use smaller ranks for topping off."):format(PctText(overYou), PctText(TARGET_OVER)) })
+            advice = ("Overheal: %s for a target under %s. Let a heal land before casting the next, and use smaller ranks for topping off."):format(PctText(overYou), PctText(TARGET_OVER)) },
+        { fill = (overYou or 0) / math.max(.5, overYou or 0), tick = TARGET_OVER / math.max(.5, overYou or 0) })
     table.sort(gaps, function(a, b) return a.size > b.size end)
     local focus, advice
     if not hist then focus = "Heal a few fights to see yours."
@@ -804,7 +963,7 @@ end
 -- Redraw the boxes (out of a fight: the numbers they're made from don't change in one).
 function P.GearBoxUpdate()
     if not P.Get("gearBox.enabled") then
-        if box then box:Hide(); box2:Hide(); tab:Hide() end
+        if box then box:Hide(); tab:Hide() end
         return
     end
     if not box then Build() end
@@ -824,7 +983,6 @@ function P.GearBoxUpdate()
     local open = P.Get("gearBox.open") and true or false
     TurnTab(open)
     box:SetShown(open)
-    box2:SetShown(open)
     P.GearBoxPlace()
     if not open or P.Fighting() then return end
     local s = P.Gear.Stats()
@@ -834,7 +992,7 @@ function P.GearBoxUpdate()
     local gear = {
         { "Healing", s.heal and HPS(s.heal) or "—" },
         { "Crit", s.crit and ("%.2f%%"):format(s.crit) or "—" },
-        { "MP5 casting", s.mp5 and HPS(s.mp5) or "—" },
+        { "MP5", s.mp5 and HPS(s.mp5) or "—" },
         { "Mana", s.mana and P.Short(s.mana) or "—" },
         { "Best case", best and (HPS(best.hps) .. " HPS") or "no heals yet", nil, GOLD, GOLD },
     }
@@ -843,11 +1001,12 @@ function P.GearBoxUpdate()
         -- What your mana pays for over a fight as long as yours (a minute before any).
         local secs = math.max(MIN_FIGHT, (hist and hist.dur) or FIGHT_LEN)
         local sus = P.Gear.Sustained(best, s, secs)
-        if sus then gear[#gear + 1] = { ("Sustained (%s)"):format(Clock(secs)), HPS(sus) .. " HPS" } end
+        -- A bar: how much of the best case your mana keeps up.
+        if sus then gear[#gear + 1] = { ("Sustained (%s)"):format(Clock(secs)), HPS(sus) .. " HPS", nil, nil, nil,
+            best.hps > 0 and { fill = sus / best.hps, color = GOLD } or nil } end
     end
-    Fill(box, gear)
     local targets, focus = P.Gear.Targets(best, hist)
-    Fill(box2, targets, focus)
+    Fill(box, gear, targets, focus)
     P.Gear.lastPaint = { gear = gear, targets = targets, focus = focus }
     P.GearBoxPlace()   -- (again, now their heights are known)
 end

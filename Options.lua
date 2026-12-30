@@ -324,6 +324,9 @@ DUI:RegisterModule(P.ID, {
                   desc = "When the tank is stunned, feared, asleep, polymorphed or charmed by something you can remove, a big icon of it pops up beside the tank's arc, glowing in its debuff color, with DISPEL under it.",
                   disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank.dispelSound", label = "Dispel alert sound", disabled = function() return P.Get("tank.enabled") == false or P.Get("tank.dispel") == false end },
+                { type = "toggle", key = "tank.dispelSolo", label = "Your own debuffs there when solo",
+                  desc = "Out of a group, the dispel alert shows any debuff on you that you can remove, in the tank's spot, and a click casts it on you. It takes the place of the solo cleanse square.",
+                  disabled = function() return P.Get("tank.enabled") == false or P.Get("tank.dispel") == false end },
                 { type = "toggle", key = "tank.flash", label = "Flash when it drops fast", disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank.name", label = "Show the tank's name", disabled = off("tank.enabled") },
                 { type = "toggle", key = "tank2.enabled", label = "Second tank in raids",
@@ -365,7 +368,7 @@ DUI:RegisterModule(P.ID, {
                   hidden = function() return CoachMode() == "off" end },
                 { type = "toggle", key = "runSummary.enabled", label = "Run summary",
                   desc = "When you leave a dungeon or raid after a few fights you healed: the whole run, drawn like the coach, with the tips that came up most. /dui aura run shows the last one again." },
-                { type = "toggle", key = "gearBox.enabled", label = "Heal Stats boxes (Gear and Targets)",
+                { type = "toggle", key = "gearBox.enabled", label = "Heal Stats panel (Gear and Targets)",
                   desc = "Beside the minimap, folded with their tab. Gear: your stats and what that gear could heal at best. Targets: your average fight against targets set from it (HPS, healing per mana, casting, overheal), and what to work on first. /dui aura gear lists every number." },
                 { type = "dropdown", key = "gearBox.dock", label = "Heal Stats position",
                   values = { minimap = "Beside the minimap (as Glowey's stat box docks)", free = "Free: move it with /dui unlock" },
@@ -381,6 +384,24 @@ DUI:RegisterModule(P.ID, {
                 { type = "dropdown", key = "rez.where", label = "Where",
                   values = { instance = "In dungeons and raids", anywhere = "Anywhere" }, order = { "instance", "anywhere" },
                   disabled = off("rez.enabled") },
+            } },
+            { label = "Prayer of Mending", switch = "mending.enabled", items = {
+                { type = "toggle", key = "mending.enabled", label = "Show where it is",
+                  set = function(v) P.Set("mending.enabled", v); pcall(P.MendingUpdate) end,
+                  desc = "A big yellow-orange icon on the party or raid frame of whoever holds your Prayer of Mending, with the jumps it has left. It follows the buff as it jumps, in a fight too." },
+                { type = "slider", key = "mending.size", label = "Icon size", min = 14, max = 40, step = 1, unit = "px",
+                  desc = "Never taller than the frame it's on, so it fits small raid tiles.",
+                  set = function(v) P.Set("mending.size", v); pcall(P.MendingUpdate) end, disabled = off("mending.enabled") },
+                { type = "dropdown", key = "mending.spot", label = "Where on the frame",
+                  desc = "Where on the health bar, in a 3 x 3 grid. In the top or bottom row it's about half the bar's height, so it stays in its row.",
+                  values = { topleft = "Top left", top = "Top middle", topright = "Top right",
+                      left = "Middle left", center = "Middle", right = "Middle right",
+                      bottomleft = "Bottom left", bottom = "Bottom middle", bottomright = "Bottom right" },
+                  order = { "topleft", "top", "topright", "left", "center", "right", "bottomleft", "bottom", "bottomright" },
+                  set = function(v) P.Set("mending.spot", v); pcall(P.MendingUpdate) end, disabled = off("mending.enabled") },
+                { type = "toggle", key = "mending.float", label = "Float over the edge",
+                  desc = "Centered on that corner or edge of the health bar, half over it, so it stands out and covers less. Off: inside the bar.",
+                  set = function(v) P.Set("mending.float", v); pcall(P.MendingUpdate) end, disabled = off("mending.enabled") },
             } },
             { label = "Cleanse", switch = "cleanse.enabled", items = {
                 { type = "toggle", key = "cleanse.enabled", label = "Cleanse squares",
@@ -473,6 +494,8 @@ local okCmd, cmd = pcall(api.RegisterCommand, "aura", function(rest)
         P.RunSummaryCommand()
     elseif word == "gear" then
         P.GearCommand()
+    elseif word == "pom" then
+        for _, line in ipairs(P.MendingReport()) do P.Say(line) end
     elseif word == "debug" then
         P.Say(P.Shield.Debug())
         for _, line in ipairs(P.Threat.Debug()) do P.Say(line) end
@@ -483,6 +506,8 @@ local okCmd, cmd = pcall(api.RegisterCommand, "aura", function(rest)
             P.cleanseLightErr and (", error adding a slot: " .. P.cleanseLightErr) or ", no errors"))
         P.Say(("Tank dispel alert: %s; %d icons made by the game%s"):format(tostring(P.tankDispelWhy), P.tankDispelLit or 0,
             P.tankDispelErr and (", error adding a slot: " .. P.tankDispelErr) or ", no errors"))
+        P.Say(("Prayer of Mending: %s; %d icons made by the game%s"):format(tostring(P.mendingWhy), P.mendingLit or 0,
+            P.mendingErr and (", error adding a slot: " .. P.mendingErr) or ", no errors"))
     elseif word == "" or word == "options" or word == "config" then
         pcall(P.API.OpenOptions, P.ID .. ".main")
     else

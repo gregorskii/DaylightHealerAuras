@@ -1271,7 +1271,12 @@ Env.settings.coachWidget = { enabled = true, where = "anywhere", show = "always"
 Env.meter = { combatSpells = { { spellID = 10965, totalAmount = 3287, overkillAmount = 0 }, { spellID = 139, totalAmount = 2983, overkillAmount = 0 } } }
 P.Coach.ResetBaseline(); P.Coach.ReadFight()
 P.CoachWindowUpdate()
-check("overheal all 0: said to be not reported", P.CoachWindowSummary() == "2 heals  ·  overheal not reported", P.CoachWindowSummary())
+check("overheal all 0: said as none recorded", P.CoachWindowSummary() == "2 heals  ·  no overheal recorded", P.CoachWindowSummary())
+do  -- The run tab gets only the room left of "last fight", clear of the title.
+    local rt = _G.DaylightHealerAuraCoachRunTab
+    local w = rt and rt:GetWidth()
+    check("run tab: fits between the title and last fight", type(w) == "number" and w >= 24 and w <= 74, w)
+end
 Env.settings.coachWidget, Env.meter = nil, nil
 P.CoachWindowUpdate()
 
@@ -1405,7 +1410,7 @@ check("shrunk first", _G.DaylightHealerAuraCoachWindow._h == 28)
 Env.unlocked = true
 P.CoachWindowUpdate()
 check("Test frame: the full pop-up, not the shrunk bar", _G.DaylightHealerAuraCoachWindow._h > 28, _G.DaylightHealerAuraCoachWindow._h)
-check("...with its own numbers", P.CoachWindowSummary() == "4 heals  ·  overheal not reported", P.CoachWindowSummary())
+check("...with its own numbers", P.CoachWindowSummary() == "4 heals  ·  no overheal recorded", P.CoachWindowSummary())
 check("...and its lesson shown", P.CoachWindowFooter() and P.CoachWindowFooter():find("per mana"), P.CoachWindowFooter())
 Env.unlocked = false
 Env.settings.coachWidget, Env.meter = nil, nil
@@ -1470,7 +1475,7 @@ do
     check("four tabs: Ring, Pieces, Heal Stats + Coach, Group", table.concat(tabs, ",") == "Ring,Pieces,Heal Stats + Coach,Group", table.concat(tabs, ","))
     -- A guard against the page growing unchecked: 95 before the cleanup, raised for the cleanse
     -- squares, the run summary and the Heal Stats boxes (on/off and position).
-    check("no more than 100 rows", rows <= 100, rows)
+    check("no more than 110 rows", rows <= 110, rows)
     check("no setting on two rows", dup == nil, dup)
     local function row(label)
         for _, g in ipairs(page.groups) do
@@ -1716,7 +1721,12 @@ do
     check("cleanse: right-click casts Abolish Disease", sq1 and sq1:GetAttribute("*spell2") == "Abolish Disease")
     local sq8 = _G.DaylightHealerAuraCleanse8
     check("cleanse: squares past the raid cast on no one", sq8 and sq8:GetAttribute("has") == nil and sq8:GetAttribute("unit") == nil)
-    check("cleanse: shows in a group, and solo by default", _G.DaylightHealerAuraCleanseGrid._driver and _G.DaylightHealerAuraCleanseGrid._driver[2] == "show")
+    check("cleanse: solo, the tank dispel alert shows your debuffs instead of a square", _G.DaylightHealerAuraCleanseGrid._driver
+        and _G.DaylightHealerAuraCleanseGrid._driver[2] == "[group] show; hide")
+    P.Set("tank.dispelSolo", false)
+    P.CleanseUpdate()
+    check("cleanse: shows in a group, and solo when the alert doesn't", _G.DaylightHealerAuraCleanseGrid._driver and _G.DaylightHealerAuraCleanseGrid._driver[2] == "show")
+    P.Set("tank.dispelSolo", nil)
     P.Set("cleanse.solo", false)
     P.CleanseUpdate()
     check("cleanse: Show when solo off: only in a group", _G.DaylightHealerAuraCleanseGrid._driver and _G.DaylightHealerAuraCleanseGrid._driver[2] == "[group] show; hide")
@@ -1873,17 +1883,17 @@ do
     local said = P.Gear.lastPaint
     local gb, gt = _G.DaylightHealerAuraGearBox, _G.DaylightHealerAuraGearTab
     check("heal stats box: shown with its tab", gb and gb._shown == true and gt and gt._shown == true)
-    local gb2 = _G.DaylightHealerAuraTargetsBox
-    check("heal stats: two boxes, Gear and Targets", gb2 and gb2._shown == true)
+    check("heal stats: one panel, Gear and Targets together", _G.DaylightHealerAuraTargetsBox == nil and gb.gearHit and gb.targetsHit)
     local g = said and said.gear
     check("gear box: your stats from your gear", g and g[1][1] == "Healing" and g[1][2] == "612" and g[2][2] == "10.00%"
-        and g[3][1] == "MP5 casting" and g[3][2] == "100" and g[4][1] == "Mana", g and g[2][2])
+        and g[3][1] == "MP5" and g[3][2] == "100" and g[4][1] == "Mana", g and g[2][2])
     check("gear box: the best case your gear could heal, and how long your mana lasts", g and g[5][2] == "665 HPS" and g[6][2] == "0:50",
         g and g[5] and g[5][2])
     -- Sustained: your fights average 25 s; 9000 mana over 25 s + 20/s regen pays for 380 of the
     -- 200 mana/s the best case spends: all of it. Over a 2 min fight, 95/200 of 665 = 316.
     check("gear box: sustained over a fight as long as yours", g and g[7] and g[7][1] == "Sustained (0:25)" and g[7][2] == "665 HPS",
         g and g[7] and (g[7][1] .. " " .. g[7][2]))
+    check("gear box: sustained drawn as a bar of the best case", g and g[7] and g[7][6] and g[7][6].fill == 1)
     local sus2 = P.Gear.Sustained(P.Gear.BestCase(P.Gear.Mix(), st), st, 120)
     check("gear: sustained is what your mana pays for over a long fight", sus2 and math.floor(sus2 + .5) == 316, sus2)
     -- Every line's texts are text (the game's SetText takes nothing else).
@@ -1902,6 +1912,11 @@ do
     check("targets box: heal per mana's target, yours not known yet", tg and tg[2][1] == "Heal / mana" and tg[2][2] == "—" and tg[2][3] == "2.7",
         tg and tg[2][3])
     check("targets box: overheal against 20%", tg and tg[4][1] == "Overheal" and tg[4][2] == "21%" and tg[4][3] == "<20%", tg and tg[4][2])
+    check("targets box: overheal as a bar, the target its tick", tg and tg[4][6] and math.abs(tg[4][6].fill - .42) < .005
+        and math.abs(tg[4][6].tick - .4) < .005, tg and tg[4][6] and tg[4][6].fill)
+    check("targets box: an empty bar with its target for what isn't known yet", tg and tg[2][6] and tg[2][6].fill == 0 and tg[2][6].tick == .8)
+    local ag = P.Gear.Against(200, 250)
+    check("targets: you against a target fit on one bar", ag and ag.fill == .64 and ag.tick == .8, ag and ag.fill)
     check("targets box: one short line on what to work on first", said and said.focus == "Focus: less overheal", said and said.focus)
     check("targets box: the full advice on hover", P.Gear.advice and P.Gear.advice:find("^Overheal: 21%%"), P.Gear.advice)
     -- Casting: the cast bars' time and a global cooldown for each instant.
@@ -1943,8 +1958,9 @@ do
         P.Fighting = function() return false end
         -- A priest's: Dispel Magic (left), Abolish Disease (right).
         P.CleansePlan = function() return { { name = "Dispel Magic" }, { name = "Abolish Disease" } }, { Magic = 1, Disease = 2 } end
-        local keepUnit = P.Tank.Unit
+        local keepUnit, keepGroup = P.Tank.Unit, Env.group
         P.Tank.Unit = function() return "party1" end
+        Env.group = true
         P.TankDispelUpdate()
         local c = made[1]
         check("tank dispel: watches the tank", c and c._unit == "party1" and c._enabled == true, c and c._unit)
@@ -1956,13 +1972,197 @@ do
         check("tank dispel: a click casts your cleanses on the tank", btn and btn:GetAttribute("unit") == "party1"
             and btn:GetAttribute("*type1") == "spell" and btn:GetAttribute("*spell1") == "Dispel Magic"
             and btn:GetAttribute("*spell2") == "Abolish Disease", btn and btn:GetAttribute("*spell1"))
+        -- The mouse: between fights only with a debuff you can remove on them; in a fight, always.
+        local keepAuras = C_UnitAuras
+        local debuffs = {}
+        C_UnitAuras = { GetAuraDataByIndex = function(_, i) return debuffs[i] end }
+        local mouse
+        rawset(btn, "EnableMouse", function(_, on) mouse = on end)
+        P.TankDispelGate()
+        check("tank dispel: nothing to dispel, no mouse (nothing in the way)", mouse == false, mouse)
+        debuffs[1] = { dispelName = "Curse" }
+        P.TankDispelGate()
+        check("tank dispel: a debuff you can't remove, still no mouse", mouse == false, mouse)
+        debuffs[2] = { dispelName = "Magic" }
+        P.TankDispelGate()
+        check("tank dispel: one you can remove, it takes the mouse", mouse == true, mouse)
+        debuffs = {}
+        P.TankDispelGate(true)
+        check("tank dispel: a fight starting, it takes the mouse for the fight", mouse == true, mouse)
+        C_UnitAuras = keepAuras
         P.Set("tank.dispel", false)
         P.TankDispelUpdate()
         check("tank dispel: off in the settings", c and c._enabled == false and P.tankDispelWhy:find("^off"), P.tankDispelWhy)
         check("tank dispel: off casts nothing", btn and btn:GetAttribute("*spell1") == nil and btn:GetAttribute("unit") == nil)
         P.Set("tank.dispel", nil)
+        -- Solo: your own debuffs, any you can remove, in the tank's spot; a click casts on you.
+        Env.group = false
+        P.TankDispelUpdate()
+        local self = c and c._slots.HA_SELF_tank_Magic
+        check("tank dispel: solo, watches you", c and c._unit == "player" and P.tankDispelWhy:find("^watching you"), c and c._unit)
+        check("tank dispel: solo, any debuff you can remove", self and self.filter == "HARMFUL" and self.on
+            and c._slots.HA_TANKCC_tank_Magic.on == false, self and self.filter)
+        check("tank dispel: solo, a click casts on you", btn and btn:GetAttribute("unit") == "player", btn and btn:GetAttribute("unit"))
+        -- The icon names its type and the click that removes it (disease: Abolish Disease, the right click).
+        local texts = {}
+        local function Dressed(slot)
+            texts = {}
+            local ab = realCF("Frame")
+            local real = ab.CreateFontString
+            rawset(ab, "CreateFontString", function(...) local fs = real(...); texts[#texts + 1] = fs; return fs end)
+            slot.opts.initializeFrame(ab)
+            local out = {}
+            for i, fs in ipairs(texts) do out[i] = rawget(fs, "_text") end
+            return out
+        end
+        local dz = c and c._slots.HA_SELF_tank_Disease and Dressed(c._slots.HA_SELF_tank_Disease) or {}
+        check("tank dispel: a disease says DISEASE, right-click", dz[1] == "DISEASE" and dz[2] == "right-click", dz[1], dz[2])
+        local mg = self and Dressed(self) or {}
+        check("tank dispel: magic says MAGIC, click", mg[1] == "MAGIC" and mg[2] == "click", mg[1], mg[2])
+        P.Set("tank.dispelSolo", false)
+        P.TankDispelUpdate()
+        check("tank dispel: solo off, nothing", c and c._enabled == false)
+        P.Set("tank.dispelSolo", nil)
+        Env.group = keepGroup
         P.TankDispelUpdate()
         P.Fighting, P.CleansePlan, P.Tank.Unit = keepFight, keepPlan, keepUnit
+        CreateFrame = realCF
+    end
+    -- Prayer of Mending: the game's aura display on each group frame, your Prayer of Mending only.
+    do
+        local realCF = CreateFrame
+        local made = {}
+        CreateFrame = function(kind, name, parent, template)
+            if kind == "AuraContainer" then
+                local c = realCF("Frame", name, parent)
+                c._slots, c._parent = {}, parent
+                function c.AddAuraSlot(_, key, filter, opts) c._slots[key] = { filter = filter, opts = opts } end
+                -- An aura group (what it uses, as Daylight UI's heal squares do): laid out by the game.
+                function c.AddAuraGroup(_, key, filter, opts) c._slots[key] = { filter = filter, opts = opts, group = true } end
+                function c.SetAuraGroupLayout(_, key, layout) c._slots[key].opts.layout = layout end
+                function c.SetFlowLayoutAnchorPoint(_, at) c._flow = at end
+                function c.SetUnit(_, u) c._unit = u end
+                function c.SetEnabled(_, on) c._enabled = on end
+                made[#made + 1] = c
+                return c
+            end
+            return realCF(kind, name, parent, template)
+        end
+        local keepFight, keepGet = P.Fighting, P.API.GetUnitFrame
+        local keepGroup, keepRaid, keepMembers = Env.group, Env.raid, Env.members
+        P.Fighting = function() return false end
+        Env.group, Env.raid, Env.members = true, false, 2
+        local frames = {}
+        for _, u in ipairs({ "player", "party1", "party2" }) do
+            frames[u] = realCF("Frame")
+            rawset(frames[u], "GetHeight", function() return u == "party2" and 20 or 48 end)
+        end
+        local attrHooks = {}
+        for _, f in pairs(frames) do
+            rawset(f, "HookScript", function(self, sc, fn) if sc == "OnAttributeChanged" then attrHooks[self] = fn end end)
+        end
+        P.API.GetUnitFrame = function(u) return frames[u] end
+        P.Set("mending.float", false)   -- fitted into the frame for these; floating is checked below
+        P.MendingUpdate()
+        local byUnit = {}
+        for _, c in ipairs(made) do byUnit[c._unit or "?"] = c end
+        check("mending: a container on each group frame, you too", byUnit.player and byUnit.party1 and byUnit.party2
+            and byUnit.party1._parent == frames.party1 and byUnit.party1._enabled == true, #made)
+        local slot = byUnit.party1 and byUnit.party1._slots.HA_MENDING
+        check("mending: only your Prayer of Mending", slot and slot.filter == "HELPFUL|PLAYER"
+            and slot.opts.candidateFilters.includeSpellIDs[401877] and slot.opts.candidateFilters.includeSpellIDs[139] == nil,
+            slot and slot.filter)
+        check("mending: says what it's doing", P.mendingWhy == "watching 3 frames", P.mendingWhy)
+        check("mending: an aura group laid out at the icon's size, from the holder's top left", slot and slot.group
+            and slot.opts.maxFrameCount == 1 and slot.opts.layout.elementWidth == 26 and byUnit.party1._flow == "TOPLEFT",
+            slot and slot.opts.layout and slot.opts.layout.elementWidth)
+        local w1, w2 = byUnit.party1 and byUnit.party1:GetWidth(), byUnit.party2 and byUnit.party2:GetWidth()
+        check("mending: the size set, smaller on a short frame", w1 == 26 and w2 == 16, w1, w2)
+        P.Set("mending.spot", "top")
+        P.MendingUpdate()
+        local wt = byUnit.party1:GetWidth()
+        check("mending: on the top edge, the top part of the frame only", wt == 26, wt)
+        -- The 3 x 3 grid: each spot anchors its own corner or edge, 2 px in; the top and bottom rows
+        -- about half the height, the middle row nearly all of it.
+        P.Set("mending.float", false)
+        for spot, want in pairs({ topleft = { "TOPLEFT", 2, -2, 26 }, bottomright = { "BOTTOMRIGHT", -2, 2, 26 },
+            right = { "RIGHT", -2, 0, 26 }, bottom = { "BOTTOM", 0, 2, 26 } }) do
+            P.Set("mending.spot", spot)
+            P.MendingUpdate()
+            local pt = rawget(byUnit.party1, "_point") or {}
+            check("mending: spot " .. spot, pt[1] == want[1] and pt[4] == want[2] and pt[5] == want[3] and byUnit.party1:GetWidth() == want[4],
+                pt[1], pt[4], pt[5], byUnit.party1:GetWidth())
+        end
+        P.Set("mending.spot", nil)
+        P.MendingUpdate()
+        -- Floating (the default): centered on the spot's corner, half over the bar.
+        P.Set("mending.float", nil)
+        P.Set("mending.spot", "topright")
+        P.MendingUpdate()
+        local fp = rawget(byUnit.party1, "_point") or {}
+        check("mending: floating, centered on the corner", fp[1] == "CENTER" and fp[3] == "TOPRIGHT" and fp[4] == 0, fp[1], fp[3])
+        check("mending: floating, the size set (not fitted into the bar)", byUnit.party2:GetWidth() == 26, byUnit.party2:GetWidth())
+        P.Set("mending.spot", nil)
+        P.MendingUpdate()
+        -- On the tile's health bar when it has one (the tile's own top is its name tab's).
+        P.Set("mending.float", false)
+        local bar = realCF("Frame")
+        rawset(bar, "GetHeight", function() return 38 end)
+        rawset(frames.party1, "health", bar)
+        P.Set("mending.spot", "top")
+        P.MendingUpdate()
+        local hp = rawget(byUnit.party1, "_point") or {}
+        check("mending: placed on the health bar, sized from it", hp[2] == bar and byUnit.party1:GetWidth() == 20, hp[2] == bar, byUnit.party1:GetWidth())
+        local lay = byUnit.party1._slots.HA_MENDING.opts.layout
+        check("mending: a new size reaches the game's layout too", lay.elementWidth == 20 and lay.elementHeight == 20, lay.elementWidth)
+        P.Set("mending.spot", nil)
+        rawset(frames.party1, "health", nil)
+        P.MendingUpdate()
+        -- Mid-fight, Daylight UI's tile changes who it shows: the icon follows at once.
+        P.Fighting = function() return true end
+        local hook = attrHooks[frames.party1]
+        if hook then hook(frames.party1, "unit", "party2") end
+        check("mending: a tile showing someone else mid-fight, the icon follows", byUnit.party1 and byUnit.party1._unit == "party2",
+            byUnit.party1 and byUnit.party1._unit)
+        if hook then hook(frames.party1, "unit", "party1") end
+        P.Fighting = function() return false end
+        -- The icon the game makes: dressed, with the jumps left as its count.
+        local ab = realCF("Frame")
+        local counted
+        rawset(ab, "SetApplicationCount", function(_, fs) counted = fs end)
+        local lit = P.mendingLit
+        slot.opts.initializeFrame(ab)
+        check("mending: the icon is dressed and counts its jumps", P.mendingLit == lit + 1 and counted ~= nil)
+        check("mending: the icon has its own size (not only two points)", ab:GetWidth() == byUnit.party1:GetWidth(), ab:GetWidth())
+        -- The holder's size secret (anchored to a Daylight UI health bar): the icon still gets its size.
+        local want = byUnit.party1:GetWidth()
+        rawset(byUnit.party1, "GetWidth", function() return nil end)
+        ab:SetSize(0, 0)
+        P.MendingUpdate()
+        rawset(byUnit.party1, "GetWidth", nil)
+        check("mending: the holder's size unreadable, the icon still sized", ab:GetWidth() == want, ab:GetWidth())
+        -- The game re-placing it at a single point and 0 size: the next look puts it back.
+        ab:ClearAllPoints(); ab:SetSize(0, 0)
+        P.MendingUpdate()
+        check("mending: a re-placed icon is put back and sized", ab:GetWidth() == byUnit.party1:GetWidth(), ab:GetWidth())
+        local report = P.MendingReport()
+        check("mending: /dui aura pom reports each icon", #report >= 4 and report[1]:find("^Prayer of Mending") and table.concat(report, "\n"):find("icon 1:"),
+            report[1])
+        -- Fewer in the group: the gone member's container turns off.
+        Env.members = 1
+        P.MendingUpdate()
+        check("mending: a member gone, theirs turns off", byUnit.party2._enabled == false and byUnit.party1._enabled == true)
+        P.Set("mending.enabled", false)
+        P.MendingUpdate()
+        check("mending: off in the settings", byUnit.party1._enabled == false and byUnit.player._enabled == false and P.mendingWhy == "off")
+        P.Set("mending.enabled", nil); P.Set("mending.float", nil)
+        -- In a fight it waits.
+        P.Fighting = function() return true end
+        P.MendingUpdate()
+        check("mending: waits out a fight", P.mendingWhy == "waiting for the fight to end", P.mendingWhy)
+        P.Fighting, P.API.GetUnitFrame = keepFight, keepGet
+        Env.group, Env.raid, Env.members = keepGroup, keepRaid, keepMembers
+        P.MendingUpdate()
         CreateFrame = realCF
     end
     -- The HPS target: 80% of what your group took a second, from party and solo fights.
@@ -2012,15 +2212,20 @@ do
         return f
     end
     hookable(panel)
+    rawset(panel, "IsMouseEnabled", function() return true end)
+    -- The minimap inside the panel: the panel gets no OnEnter while the mouse is on it.
+    local minimap = hookable(Env.region("Frame"))
+    rawset(minimap, "IsMouseEnabled", function() return true end)
+    local quiet = hookable(Env.region("Frame"))   -- a holder that takes no mouse: left alone
+    rawset(quiet, "IsMouseEnabled", function() return false end)
+    rawset(panel, "GetChildren", function() return minimap, quiet end)
     local realGetFrame = P.API.GetFrame
     P.API.GetFrame = function(name) if name == "infopanel" then return panel end end
     P.GearBoxUpdate()
     local bp, tp = gb._point, gt._point
     check("heal stats box: flush against the panel's left edge, bottoms level", bp and bp[1] == "BOTTOMRIGHT" and bp[2] == panel
         and bp[3] == "BOTTOMLEFT" and bp[4] == -1 and bp[5] == 0, bp and tostring(bp[3]) .. " " .. tostring(bp[4]))
-    local b2p = gb2._point
-    check("targets box: beside the gear box, bottoms level", b2p and b2p[2] == gb and b2p[1] == "BOTTOMRIGHT" and b2p[3] == "BOTTOMLEFT")
-    check("heal stats tab: open, on the boxes' outer edge", tp and tp[2] == gb2 and tp[1] == "BOTTOMRIGHT" and tp[3] == "BOTTOMLEFT")
+    check("heal stats tab: open, on the panel's outer edge", tp and tp[2] == gb and tp[1] == "BOTTOMRIGHT" and tp[3] == "BOTTOMLEFT")
     Env.settings.gearBox = { open = false }
     P.GearBoxUpdate()
     tp = gt._point
@@ -2041,7 +2246,7 @@ do
     check("heal stats tab: folded, flush, just above Glowey's tab", tp and tp[4] == -1 and tp[5] == 34 + 6, tp and tostring(tp[5]))
     Env.settings.gearBox = nil
     -- Glowey's tab up the panel's side, clear of ours: ours stay at the corner, flush.
-    rawset(gtab, "GetRect", function() return 1383, 1000, 17, 34 end)
+    rawset(gtab, "GetRect", function() return 1383, 1200, 17, 34 end)
     P.GearBoxUpdate()
     bp = gb._point
     check("heal stats box: flush at the corner while Glowey's tab is clear of it", bp and bp[4] == -1, bp and tostring(bp[4]))
@@ -2057,7 +2262,7 @@ do
     check("heal stats box: follows Glowey's box as it slides", placeHook)
     Env.settings.gearBox = { open = false }
     P.GearBoxUpdate()
-    check("heal stats box: folded, both boxes away", gb._shown == false and gb2._shown == false)
+    check("heal stats box: folded away", gb._shown == false)
     -- Free: where you put it with /dui unlock (Daylight UI's mover places the spot).
     check("heal stats: a mover for /dui unlock", Env.movers.gearBox ~= nil and Env.movers.gearBox.frame == _G.DaylightHealerAuraGearAnchor)
     check("heal stats: docked, the mover is set aside", Env.movers.gearBox.suspended == true)
@@ -2065,7 +2270,7 @@ do
     P.GearBoxUpdate()
     bp, tp = gb._point, gt._point
     check("heal stats: free, the boxes at the moved spot", Env.movers.gearBox.suspended == false and bp and bp[2] == _G.DaylightHealerAuraGearAnchor
-        and tp and tp[2] == gb2)
+        and tp and tp[2] == gb)
     Env.settings.gearBox = nil
     P.GearBoxUpdate()
     -- The tab: Daylight UI's chevron (its fold-tab look), turned toward the panel while open;
@@ -2085,6 +2290,13 @@ do
     end
     -- The tab: hidden until the mouse comes onto the panel, and gone again once it leaves.
     check("heal stats box: the tab starts hidden", gt._alpha == 0, gt._alpha)
+    local onMap, onQuiet
+    for _, h in ipairs(entered) do
+        if h[1] == minimap and h[2] == "OnEnter" then onMap = h[3] end
+        if h[1] == quiet and h[2] == "OnEnter" then onQuiet = true end
+    end
+    check("heal stats box: the minimap inside the panel is hooked too", onMap ~= nil)
+    check("heal stats box: a holder that takes no mouse isn't", not onQuiet)
     local onPanel
     for _, h in ipairs(entered) do if h[1] == panel and h[2] == "OnEnter" then onPanel = h[3] end end
     rawset(panel, "IsMouseOver", function() return true end)
@@ -2092,7 +2304,12 @@ do
     check("heal stats box: the mouse on the panel shows the tab", gt._alpha == 1, gt._alpha)
     rawset(panel, "IsMouseOver", function() return false end)
     for _ = 1, 3 do Env.tick(.1) end
-    check("heal stats box: and it fades once the mouse leaves", gt._alpha == 0, gt._alpha)
+    check("heal stats box: and hides again once the mouse leaves", gt._alpha == 0, gt._alpha)
+    rawset(panel, "IsMouseOver", function() return true end)
+    if onMap then onMap(minimap) end
+    check("heal stats box: the mouse on the minimap shows the tab", gt._alpha == 1, gt._alpha)
+    rawset(panel, "IsMouseOver", function() return false end)
+    for _ = 1, 3 do Env.tick(.1) end
     _G.DaylightEssentialsStats, _G.DaylightEssentialsStatsTab = nil, nil
     glowey:Hide()
     P.API.GetFrame = realGetFrame
@@ -2103,7 +2320,7 @@ do
     Env.combat = false
     Env.settings.gearBox = { enabled = false }
     P.GearBoxUpdate()
-    check("heal stats box: off in the settings", gb._shown == false and gb2._shown == false and gt._shown == false)
+    check("heal stats box: off in the settings", gb._shown == false and gt._shown == false)
     Env.settings.gearBox = nil
     -- A fight ending records it.
     local before = P.Gear.History().n

@@ -853,6 +853,13 @@ local function Paint(list, advice)
     local width = open and WIDE or WIDTH
     title:SetText(open and "Heal Stats  -" or "Heal Stats  +")
     frame:SetWidth(width)
+    -- The run tab ("Dungeon", "Fight 2/5") gets the room between the title and "last fight", and
+    -- is cut short before it runs into the title's fold sign.
+    local tw = Number(Read(title.GetStringWidth, title)) or 80
+    local room = math.max(24, math.min(74, math.floor(width - 28 - 70 - 10 - 8 - tw - 10)))
+    runTab:SetWidth(room)
+    runTab.label:SetWidth(room)
+    pcall(runTab.label.SetWordWrap, runTab.label, false)
     for _, region in ipairs({ header, mixText, statsText, ratioText, manaText, manaBar, cleanseText }) do region:Hide() end
     -- Your overheal over every heal the meter has plain numbers for, and how many heals.
     local total, over = 0, 0
@@ -861,7 +868,7 @@ local function Paint(list, advice)
         if t and o then total, over = total + t, over + o end
     end
     if total > 0 and list.overUnknown then
-        summary:SetText(("%d heals  ·  overheal not reported"):format(#list))
+        summary:SetText(("%d heals  ·  no overheal recorded"):format(#list))
     elseif total > 0 then
         summary:SetText(("Overheal %d%%  ·  %d heals"):format(math.floor(100 * over / total + .5), #list))
     elseif #list > 0 then

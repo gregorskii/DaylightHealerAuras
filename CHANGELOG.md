@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.4-alpha] - 2026-12-30
+- **Where your Prayer of Mending is:** a big yellow-orange icon (the spell's own color) on the party or raid frame of whoever holds it, with the jumps it has left and its time as a swipe. It follows the buff as it jumps, in a fight too, and follows each party or raid tile when it changes who it shows (Daylight UI re-sorts them on roster updates, mid-fight included). Group > Prayer of Mending sets its size, where on the health bar it sits (a 3 x 3 grid: top, middle or bottom row, left, middle or right) and whether it floats over that corner or edge (on) or sits inside the bar; priests only, on by default. The jump count is big and outlined so it reads at a glance. `/dui aura debug` says what it's watching, and `/dui aura pom` where each icon is and why one might not show.
+
+- **Heal Stats window:** when the meter gives no overheal for any heal it now says "no overheal recorded" (the game often leaves overheal out, so it isn't "none"), and the Dungeon / Fight tab no longer runs into the title's fold sign.
+
+- **Heal Stats tab on hover:** hidden until you point at the minimap panel, as Glowey's is, and it now shows with the mouse on the minimap itself, not only the panel's edge.
+
+- **The dispel alert says what it is:** under the icon, the debuff type in its color (MAGIC, DISEASE, POISON, CURSE) and which click removes it (click or right-click).
+
+- **The dispel alert stays out of the mouse's way:** between fights its button only takes clicks while there's a debuff you can remove. In a fight it takes them throughout, since the game won't let it change then.
+
+- **Your own debuffs solo, in the tank's spot:** out of a group, the tank dispel alert shows any debuff on you that you can remove, where the tank's would be, and a click casts your cleanse on you. It replaces the solo cleanse square. Tank > "Your own debuffs there when solo" turns it off (the solo square comes back).
+
+- **Heal Stats is one panel:** Gear and Targets sit together beside the minimap, Gear on top (your stats in a two-column grid, then the best case, how long your mana lasts and what it sustains) and Targets under a rule. Targets are bars now: each fills to yours, a tick marks the target, and the bar is green on target or amber off it, with your number at the end. Sustained is a gold bar of the best case your mana keeps up. Point at either half for its tooltip.
+
 ## [0.3.3-alpha] - 2026-12-28
 
 - **Tank dispel alert:** when the tank is stunned, feared, asleep, polymorphed or charmed by something you can remove, a big icon of it pops up beside the tank's arc, glowing in its debuff color with DISPEL under it, and a sound plays (the second tank gets its own). Click it to remove it: left click casts your first cleanse on the tank, right click your second, as on the cleanse squares. It uses the game's own aura display with its crowd-control filter, so it works in a fight. Tank > Dispel alert and Dispel alert sound turn it off; `/dui aura debug` says what it's watching.

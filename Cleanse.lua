@@ -274,7 +274,8 @@ local function Settings()
         classColors = get("classColors") and true or false,
         idleOpacity = math.max(.05, math.min(1, tonumber(get("idleOpacity")) or .35)),
         filters = get("filters") and true or false,
-        solo = get("solo") and true or false,
+        -- (Not when the tank dispel alert shows your debuffs solo instead.)
+        solo = get("solo") and not (P.TankDispelSolo and P.TankDispelSolo()) and true or false,
     }
 end
 P.CleanseSettings = Settings
