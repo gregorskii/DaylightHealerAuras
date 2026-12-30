@@ -15,6 +15,8 @@
 
 - **Heal Stats is one panel:** Gear and Targets sit together beside the minimap, Gear on top (your stats in a two-column grid, then the best case, how long your mana lasts and what it sustains) and Targets under a rule. Targets are bars now: each fills to yours, a tick marks the target, and the bar is green on target or amber off it, with your number at the end. Sustained is a gold bar of the best case your mana keeps up. Point at either half for its tooltip; the tooltips sit beside the panel and the tab, as Glowey's do. "MP5 casting" is just "MP5" now.
 
+- **Readable amounts on bars:** in the run summary and the Heal Stats window, the dark numbers inside a bar no longer have an outline that smeared them.
+
 ## [0.3.3-alpha] - 2026-12-28
 
 - **Tank dispel alert:** when the tank is stunned, feared, asleep, polymorphed or charmed by something you can remove, a big icon of it pops up beside the tank's arc, glowing in its debuff color with DISPEL under it, and a sound plays (the second tank gets its own). Click it to remove it: left click casts your first cleanse on the tank, right click your second, as on the cleanse squares. It uses the game's own aura display with its crowd-control filter, so it works in a fight. Tank > Dispel alert and Dispel alert sound turn it off; `/dui aura debug` says what it's watching.
