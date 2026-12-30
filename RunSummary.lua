@@ -321,12 +321,12 @@ function P.RunSummaryShow(r)
         local fill = tw * landed / biggest
         local textW = row.amount.GetStringWidth and row.amount:GetStringWidth()
         textW = type(textW) == "number" and textW or 40
-        if fill >= textW + 8 then
+        local dark = fill >= textW + 8
+        P.BarText(row.amount, dark)
+        if dark then
             row.amount:SetPoint("RIGHT", row.track, "LEFT", fill - 4, 0)
-            row.amount:SetTextColor(.05, .08, .05, .9)
         else
             row.amount:SetPoint("LEFT", row.track, "LEFT", fill + 4, 0)
-            row.amount:SetTextColor(.9, .9, .9)
         end
         local cost = s.id and P.ManaCost and P.ManaCost(s.id) or 0
         row.hpm:SetText((s.casts > 0 and cost > 0) and ("%.1f"):format(landed / (s.casts * cost)) or "")

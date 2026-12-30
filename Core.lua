@@ -274,6 +274,18 @@ function P.LabelSize(label, small, outline)
     if want ~= size or wantFlags ~= (flags or "") then pcall(label.SetFont, label, font, want, wantFlags) end
 end
 
+-- An amount on a bar: dark inside the fill (no outline or shadow: a black outline round dark
+-- letters on a light bar smears them), or light past it with the font's own outline and shadow.
+function P.BarText(label, dark)
+    local ok, font, size, flags = pcall(label.GetFont, label)
+    if ok and type(font) == "string" and type(size) == "number" then
+        if rawget(label, "barFlags") == nil then rawset(label, "barFlags", flags or "") end
+        pcall(label.SetFont, label, font, size, dark and "" or rawget(label, "barFlags"))
+    end
+    pcall(label.SetShadowColor, label, 0, 0, 0, dark and 0 or 1)
+    if dark then label:SetTextColor(.05, .08, .05, 1) else label:SetTextColor(.9, .9, .9) end
+end
+
 -- Turn a label on its side (radians) where the client can; false where it can't.
 function P.LabelTurn(label, angle)
     if type(label.SetRotation) ~= "function" then return false end

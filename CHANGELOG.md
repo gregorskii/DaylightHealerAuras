@@ -7,13 +7,13 @@
 
 - **Heal Stats tab on hover:** hidden until you point at the minimap panel, as Glowey's is, and it now shows with the mouse on the minimap itself, not only the panel's edge.
 
-- **The dispel alert says what it is:** under the icon, the debuff type in its color (MAGIC, DISEASE, POISON, CURSE) and which click removes it (click or right-click).
+- **The dispel alert says what it is, bigger:** the icon is 60 px (was 40), and under it the debuff type in its color (MAGIC, DISEASE, POISON, CURSE) and which click removes it (click or right-click).
 
 - **The dispel alert stays out of the mouse's way:** between fights its button only takes clicks while there's a debuff you can remove. In a fight it takes them throughout, since the game won't let it change then.
 
 - **Your own debuffs solo, in the tank's spot:** out of a group, the tank dispel alert shows any debuff on you that you can remove, where the tank's would be, and a click casts your cleanse on you. It replaces the solo cleanse square. Tank > "Your own debuffs there when solo" turns it off (the solo square comes back).
 
-- **Heal Stats is one panel:** Gear and Targets sit together beside the minimap, Gear on top (your stats in a two-column grid, then the best case, how long your mana lasts and what it sustains) and Targets under a rule. Targets are bars now: each fills to yours, a tick marks the target, and the bar is green on target or amber off it, with your number at the end. Sustained is a gold bar of the best case your mana keeps up. Point at either half for its tooltip.
+- **Heal Stats is one panel:** Gear and Targets sit together beside the minimap, Gear on top (your stats in a two-column grid, then the best case, how long your mana lasts and what it sustains) and Targets under a rule. Targets are bars now: each fills to yours, a tick marks the target, and the bar is green on target or amber off it, with your number at the end. Sustained is a gold bar of the best case your mana keeps up. Point at either half for its tooltip; the tooltips sit beside the panel and the tab, as Glowey's do. "MP5 casting" is just "MP5" now.
 
 ## [0.3.3-alpha] - 2026-12-28
 

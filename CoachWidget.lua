@@ -1022,12 +1022,10 @@ local function Paint(list, advice)
                 textW = type(textW) == "number" and textW or 40
                 if fill >= textW + 8 then
                     row.healed:SetPoint("RIGHT", row.track, "LEFT", fill - 4, 0)
-                    row.healed:SetTextColor(.05, .08, .05, .9)
-                    P.LabelSize(row.healed, false, false)
+                    P.BarText(row.healed, true)
                 else
                     row.healed:SetPoint("LEFT", row.track, "LEFT", fill + 4, 0)
-                    row.healed:SetTextColor(.9, .9, .9)
-                    P.LabelSize(row.healed, false, true)
+                    P.BarText(row.healed, false)
                 end
             else
                 row.healed:SetPoint("LEFT", row.track, "LEFT", 3, 0)

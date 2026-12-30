@@ -1168,6 +1168,17 @@ do
         and out.habits:find("Pushed back on many heals in 3 fights"), out.habits)
     check("run: a tip whose numbers differ counts as one habit", not out.habits:find("pushed your casts back 4"), out.habits)
     _G.DaylightHealerAuraRunClose._scripts.OnClick()
+    do  -- An amount inside a bar: dark, without the outline that smears it; past a bar: light, outlined.
+        local fs = CreateFrame("Frame"):CreateFontString()
+        local flags, shadow
+        rawset(fs, "GetFont", function() return "Fonts\\x.ttf", 12, flags or "OUTLINE" end)
+        rawset(fs, "SetFont", function(_, _, _, f) flags = f end)
+        rawset(fs, "SetShadowColor", function(_, _, _, _, a) shadow = a end)
+        P.BarText(fs, true)
+        check("bar text: dark inside the bar, no outline or shadow", flags == "" and shadow == 0, flags, shadow)
+        P.BarText(fs, false)
+        check("bar text: light past it, the outline back", flags == "OUTLINE" and shadow == 1, flags, shadow)
+    end
     check("run: the × closes it", P.RunSummaryLines().shown == false)
     P.RunSummaryCommand()
     check("run: /dui aura run brings it back", P.RunSummaryLines().shown == true)
