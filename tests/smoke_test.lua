@@ -1671,7 +1671,7 @@ do
         local g = handle(attrs)
         g.attrs.layout = P.CLEANSE_LAYOUT
         for n, grp in ipairs(groups) do
-            g.refs["sq" .. n] = handle({ group = grp, has = true, tank = n == 2 or nil })
+            g.refs["sq" .. n] = handle({ group = grp, has = true, tank = n == 2 or nil, healer = (n == 3 or n == 5) or nil })
         end
         return g
     end
@@ -1717,6 +1717,8 @@ do
     check("cleanse filter: Mine shows your group", shown(g) == "3", shown(g))
     click("tanks")
     check("cleanse filter: Tanks shows only the tanks", shown(g) == "2", shown(g))
+    click("healers")
+    check("cleanse filter: Healers shows only the healers", shown(g) == "3,5", shown(g))
     click("all")
     check("cleanse filter: All shows everyone again", shown(g) == "1,2,3,4,5", shown(g))
 
@@ -1749,7 +1751,7 @@ do
         for _, fb in ipairs(P.CleanseFilterButtons) do if fb._shown then out[#out + 1] = tostring(fb.which) end end
         return table.concat(out, ",")
     end
-    check("cleanse: a raid gets its groups' filters, no more", buttons() == "all,mine,tanks,1,2,3", buttons())
+    check("cleanse: a raid gets its groups' filters, no more", buttons() == "all,mine,tanks,healers,1,2,3", buttons())
     local gridF0 = _G.DaylightHealerAuraCleanseGrid
     gridF0:SetAttribute("mode", "pick"); gridF0:SetAttribute("pick5", true)
     P.CleanseUpdate()
@@ -1761,8 +1763,14 @@ do
     Env.raid, Env.members = false, 3
     _G.DaylightHealerAuraCleanseGrid:SetAttribute("mode", "tanks")
     P.CleanseUpdate()
-    check("cleanse: a party gets All and Tanks", buttons() == "all,tanks", buttons())
+    check("cleanse: a party gets All, Tanks and Healers", buttons() == "all,tanks,healers", buttons())
     check("cleanse: Tanks stays on in a party", _G.DaylightHealerAuraCleanseGrid:GetAttribute("mode") == "tanks")
+    _G.DaylightHealerAuraCleanseGrid:SetAttribute("mode", "healers")
+    P.CleanseUpdate()
+    check("cleanse: Healers stays on in a party", _G.DaylightHealerAuraCleanseGrid:GetAttribute("mode") == "healers")
+    local healers = {}
+    for n = 1, 5 do local sq = _G["DaylightHealerAuraCleanse" .. n]; if sq and sq:GetAttribute("healer") then healers[#healers + 1] = sq:GetAttribute("unit") end end
+    check("cleanse: you, healing, are a healer square", table.concat(healers, ",") == "player", table.concat(healers, ","))
     _G.DaylightHealerAuraCleanseGrid:SetAttribute("mode", "pick")
     P.CleanseUpdate()
     check("cleanse: a raid's group picks go back to All in a party", _G.DaylightHealerAuraCleanseGrid:GetAttribute("mode") == "all")
@@ -2073,6 +2081,7 @@ do
             rawset(f, "HookScript", function(self, sc, fn) if sc == "OnAttributeChanged" then attrHooks[self] = fn end end)
         end
         P.API.GetUnitFrame = function(u) return frames[u] end
+        for k in pairs(P.mendingPetMarks) do P.mendingPetMarks[k] = nil end   -- made fresh with this test's containers
         P.Set("mending.float", false)   -- fitted into the frame for these; floating is checked below
         P.MendingUpdate()
         local byUnit = {}
@@ -2084,6 +2093,89 @@ do
             and slot.opts.candidateFilters.includeSpellIDs[401877] and slot.opts.candidateFilters.includeSpellIDs[139] == nil,
             slot and slot.filter)
         check("mending: says what it's doing", P.mendingWhy == "watching 3 frames", P.mendingWhy)
+        -- On a pet: one notice in its own spot, a container per member's pet, all stacked there.
+        local petNotice = _G.DaylightHealerAuraMendingPet
+        check("mending: a notice for pets, in its own spot", petNotice ~= nil and byUnit.pet and byUnit.partypet1 and byUnit.partypet2
+            and byUnit.partypet1._parent == petNotice and byUnit.partypet2._parent == petNotice and byUnit.partypet1._enabled == true)
+        check("mending: not a pet icon on each tile", byUnit.partypet1._parent ~= frames.party1)
+        local holder = realCF("Frame")
+        _G.DaylightUIPartyHolder = holder
+        P.MendingUpdate()
+        local np = rawget(petNotice, "_point") or {}
+        check("mending: the pet notice sits just above the party frames", np[1] == "BOTTOMLEFT" and np[2] == holder and np[3] == "TOPLEFT",
+            np[1], np[3])
+        P.Set("mending.petX", 12); P.Set("mending.petY", -5)
+        P.MendingUpdate()
+        np = rawget(petNotice, "_point") or {}
+        check("mending: the pet notice nudged by its sliders", np[4] == 12 and np[5] == 25, np[4], np[5])
+        P.Set("mending.petX", nil); P.Set("mending.petY", nil)
+        _G.DaylightUIPartyHolder = nil
+        P.MendingUpdate()
+        np = rawget(petNotice, "_point") or {}
+        check("mending: no party frames, above your own", np[2] == frames.player, tostring(np[2]))
+        check("mending: the pet's unit from the owner's", P.MendingPetOf("raid7") == "raidpet7" and P.MendingPetOf("player") == "pet"
+            and P.MendingPetOf("party3") == "partypet3" and P.MendingPetOf("target") == nil)
+        local petSlot = byUnit.partypet1._slots.HA_MENDING_PET
+        check("mending: the notice shows only your Prayer of Mending", petSlot and petSlot.filter == "HELPFUL|PLAYER"
+            and petSlot.opts.candidateFilters.includeSpellIDs[1240849])
+        local pab = realCF("Frame")
+        local said = {}
+        local keepFS = pab.CreateFontString
+        rawset(pab, "CreateFontString", function(...)
+            local fs = keepFS(...)
+            local keepSet = fs.SetText
+            rawset(fs, "SetText", function(self, t) said[#said + 1] = t; return keepSet(self, t) end)
+            return fs
+        end)
+        petSlot.opts.initializeFrame(pab)
+        check("mending: the notice says whose pet", table.concat(said, "|"):find("'s pet") ~= nil, table.concat(said, "|"))
+        local pm
+        for _, m in pairs(P.mendingPetMarks) do if m and m.ab == pab then pm = m end end
+        local click = pm and pm.click
+        check("mending: a click on the pet notice targets that pet", click and click:GetAttribute("type1") == "target"
+            and click:GetAttribute("unit") == "partypet1", click and click:GetAttribute("unit"))
+        check("mending: the pet click is our own button, not on the game's icon", click and click:GetParent() == petNotice,
+            click and tostring(click:GetParent()))
+        -- Two pets out: a row each, its click over its own row.
+        Env.units.partypet1, Env.units.partypet2 = true, true
+        P.MendingUpdate()
+        local rowOf = {}
+        for _, m in pairs(P.mendingPetMarks) do
+            if m and m.click then rowOf[m.petUnit] = (rawget(m.click, "_point") or {})[5] end
+        end
+        check("mending: each pet out gets its own row", rowOf.partypet1 == 0 and rowOf.partypet2 == 32,
+            tostring(rowOf.partypet1), tostring(rowOf.partypet2))
+        local mouse = {}
+        for _, m in pairs(P.mendingPetMarks) do
+            if m and m.click then rawset(m.click, "EnableMouse", function(_, on) mouse[m.petUnit] = on end) end
+        end
+        P.MendingPetGate(true)
+        check("mending: a fight starting, the pets out take clicks, the rest don't", mouse.partypet1 == true and mouse.partypet2 == true
+            and mouse.pet == false, tostring(mouse.partypet1), tostring(mouse.pet))
+        Env.units.partypet1, Env.units.partypet2 = nil, nil
+        P.MendingUpdate()
+        check("mending: the pet's heal is Flash Heal at rank 1 at first", P.MendingQuickHeal():find("Flash Heal%(Rank 1%)$") ~= nil, P.MendingQuickHeal())
+        if P.CLASS == "PRIEST" then
+            check("mending: a right-click on the pet notice casts it on the pet", click and click:GetAttribute("type2") == "spell"
+                and click:GetAttribute("spell2") == P.MendingQuickHeal(), click and click:GetAttribute("spell2"))
+            P.Set("mending.petClick", "renew")
+            P.MendingUpdate()
+            check("mending: another heal picked, the right-click casts that (highest rank)", click:GetAttribute("spell2") == "Renew",
+                click:GetAttribute("spell2"))
+            P.Set("mending.petClick", "none")
+            P.MendingUpdate()
+            check("mending: Nothing picked, no right-click spell", click:GetAttribute("type2") == nil and click:GetAttribute("spell2") == nil)
+            P.Set("mending.petClick", nil)
+            P.MendingUpdate()
+        end
+        for _, k in ipairs(P.MENDING_PET_ORDER) do
+            check("mending: right-click choice " .. k .. " has a label", type(P.MENDING_PET_SPELLS[k]) == "table" and type(P.MENDING_PET_SPELLS[k][4]) == "string")
+        end
+        P.Set("mending.pets", false)
+        P.MendingUpdate()
+        check("mending: the pet notice can be turned off", byUnit.partypet1._enabled == false and byUnit.party1._enabled == true)
+        P.Set("mending.pets", nil)
+        P.MendingUpdate()
         check("mending: an aura group laid out at the icon's size, from the holder's top left", slot and slot.group
             and slot.opts.maxFrameCount == 1 and slot.opts.layout.elementWidth == 26 and byUnit.party1._flow == "TOPLEFT",
             slot and slot.opts.layout and slot.opts.layout.elementWidth)

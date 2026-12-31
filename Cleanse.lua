@@ -6,8 +6,8 @@ if P.Plugin.off then return end
 -- square sits dim in the person's class color, and lights up with the debuff's icon and a border
 -- in its color (blue magic, brown disease...) when they have something you can remove.
 --
--- A bar of filters picks who shows: in a raid everyone, your group, the tanks, or any mix of groups
--- 1 to 8; in a party everyone or the tank. The bar works in a fight too.
+-- A bar of filters picks who shows: in a raid everyone, your group, the tanks, the healers, or any
+-- mix of groups 1 to 8; in a party everyone, the tank or the healers. The bar works in a fight too.
 --
 -- How it's allowed to work in a fight:
 --   * the squares are the game's secure cast buttons: who each one casts on is set between
@@ -123,8 +123,11 @@ function P.CleanseRoster()
     local function add(unit, group, index)
         local ok, _, token = pcall(UnitClass, unit)
         local name = Read(UnitName, unit)
-        list[#list + 1] = { unit = unit, group = group, tank = isTank(unit), index = index,
-            role = ROLE_RANK[P.Role(unit) or ""] or 4,
+        local role = P.Role(unit)
+        -- A healer: the healer role, or you while you heal (groups often set no roles).
+        local healer = role == "HEALER" or (unit == "player" or Bool(Read(UnitIsUnit, unit, "player"))) and P.Healing() or false
+        list[#list + 1] = { unit = unit, group = group, tank = isTank(unit), healer = healer and true or false, index = index,
+            role = ROLE_RANK[role or ""] or 4,
             class = ok and type(token) == "string" and not P.IsSecret(token) and CLASS_RANK[token] or 99,
             name = type(name) == "string" and not P.IsSecret(name) and name or "" }
     end
@@ -173,7 +176,8 @@ P.CLEANSE_LAYOUT = [[
         if not b then break end
         local g = b:GetAttribute("group")
         local keep = b:GetAttribute("has") and (mode == "all" or (mode == "mine" and g == mine)
-            or (mode == "tanks" and b:GetAttribute("tank")) or (mode == "pick" and self:GetAttribute("pick" .. tostring(g))))
+            or (mode == "tanks" and b:GetAttribute("tank")) or (mode == "healers" and b:GetAttribute("healer"))
+            or (mode == "pick" and self:GetAttribute("pick" .. tostring(g))))
         if keep then
             if brk and last and g ~= last and i > 0 then
                 line, i, extra = line + 1, 0, extra + groupGap
@@ -226,7 +230,7 @@ function P.CleanseLayoutOn(host, attrs, items)
     layoutFn(grid)
 end
 
--- A filter button's click, in restricted Lua. MODE is all, mine or tanks; or a group number to
+-- A filter button's click, in restricted Lua. MODE is all, mine, tanks or healers; or a group number to
 -- switch on or off (from everyone, a number shows just that group; the last one off goes back to
 -- everyone).
 function P.CleanseFilterSnippet(which)
@@ -415,7 +419,7 @@ end
 
 local SAMPLE_COLORS = { { .78, .61, .43 }, { .96, .55, .73 }, { 1, 1, 1 }, { .41, .8, .94 }, { 1, .49, .04 } }
 
-local FILTERS = { { "all", "All" }, { "mine", "Mine" }, { "tanks", "Tanks" } }
+local FILTERS = { { "all", "All" }, { "mine", "Mine" }, { "tanks", "Tanks" }, { "healers", "Healers" } }
 for g = 1, 8 do FILTERS[#FILTERS + 1] = { g, tostring(g) } end
 
 -- Light the filter buttons that match the grid's filter (plain code may recolor text in a fight).
@@ -457,12 +461,12 @@ local function Build()
     local x = 0
     for i, f in ipairs(FILTERS) do
         local fb = CreateFrame("Button", nil, bar, "SecureHandlerClickTemplate")
-        local w = type(f[1]) == "number" and 16 or 38
+        local w = type(f[1]) == "number" and 16 or f[1] == "healers" and 46 or 38
         fb:SetSize(w, 16)
         fb:SetPoint("LEFT", bar, "LEFT", x, 0)
         x = x + w + 2
         fb.which, fb.w = f[1], w
-        fb.raidOnly = f[1] == "mine" or type(f[1]) == "number"   -- a party is one group: All and Tanks
+        fb.raidOnly = f[1] == "mine" or type(f[1]) == "number"   -- a party is one group: All, Tanks, Healers
         fb.back = fb:CreateTexture(nil, "BACKGROUND")
         fb.back:SetAllPoints()
         fb.label = fb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -571,6 +575,7 @@ function P.CleanseUpdate()
         b:SetAttribute("unit", e and e.unit or nil)
         b:SetAttribute("group", e and e.group or nil)
         b:SetAttribute("tank", e and e.tank or nil)
+        b:SetAttribute("healer", e and e.healer or nil)
         b:SetAttribute("has", e and true or nil)
         if e and e.sample then
             local c = SAMPLE_COLORS[(n - 1) % #SAMPLE_COLORS + 1]
@@ -598,10 +603,10 @@ function P.CleanseUpdate()
         warned = true
         P.Say("cleanse squares: this game version has no aura display for add-ons, so they cast but can't light up.")
     end
-    -- A filter left on Tanks or groups from a raid makes no sense in a party.
+    -- A filter left on Mine or groups from a raid makes no sense in a party.
     local raid = Bool(Read(IsInRaid))
     local mode = grid:GetAttribute("mode")
-    if not raid and mode ~= "all" and mode ~= "tanks" then grid:SetAttribute("mode", "all") end
+    if not raid and mode ~= "all" and mode ~= "tanks" and mode ~= "healers" then grid:SetAttribute("mode", "all") end
     -- Group buttons only up to the highest group anyone is in: a 10-man shows 1 and 2, not 1-8.
     -- A picked group that has emptied out is dropped; with none left, back to everyone.
     local top = 1
@@ -614,7 +619,7 @@ function P.CleanseUpdate()
         end
         if not any then grid:SetAttribute("mode", "all") end
     end
-    -- The bar's buttons: in a raid, All, Mine, Tanks and its groups; in a party, just All and Tanks.
+    -- The bar's buttons: in a raid, All, Mine, Tanks, Healers and its groups; in a party, All, Tanks, Healers.
     local bx = 0
     for _, fb in ipairs(filterButtons) do
         local keep = (raid or sample or not fb.raidOnly) and not (type(fb.which) == "number" and fb.which > top)

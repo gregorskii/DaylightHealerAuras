@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.5-alpha] - 2026-12-31
+- **Prayer of Mending on a pet:** pets have no frame of their own here, so when your Prayer of Mending jumps to one, its icon (with the jumps left) shows just above the top-left of your party or raid frames with whose pet it is ("on Gunpriest's pet"), in a fight too. Click it to target the pet; right-click casts a heal on it without changing your target. Group > Prayer of Mending: "Notice when it's on a pet" (on by default), "Pet notice: right-click casts" (Flash Heal (Rank 1) at first; also Flash Heal, Lesser Heal, Heal (Rank 1), Renew, Power Word: Shield, Prayer of Mending or nothing), and left/right and up/down sliders to nudge it. With more than one pet in the group, each gets its own row there, so the click always goes to the right one (a pet called mid-fight shares the first row until the fight ends). `/dui aura pom` says whether it's on and how many pets it's watching.
+
+- **Healers filter on the cleanse squares:** the filter bar has Healers next to Tanks, in raids and parties, to show just the healers' squares. A healer is anyone with the healer role, and you while you heal (groups often set no roles).
+
 ## [0.3.4-alpha] - 2026-12-30
 - **Where your Prayer of Mending is:** a big yellow-orange icon (the spell's own color) on the party or raid frame of whoever holds it, with the jumps it has left and its time as a swipe. It follows the buff as it jumps, in a fight too, and follows each party or raid tile when it changes who it shows (Daylight UI re-sorts them on roster updates, mid-fight included). Group > Prayer of Mending sets its size, where on the health bar it sits (a 3 x 3 grid: top, middle or bottom row, left, middle or right) and whether it floats over that corner or edge (on) or sits inside the bar; priests only, on by default. The jump count is big and outlined so it reads at a glance. `/dui aura debug` says what it's watching, and `/dui aura pom` where each icon is and why one might not show.
 

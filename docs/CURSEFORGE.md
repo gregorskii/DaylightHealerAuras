@@ -2,7 +2,7 @@
 
 **A healer's HUD around your character, in Daylight UI's look, and a coach that teaches you to heal better.** For WoW Forever.
 
-Everything a healer watches sits on one ring around your character: your shield, your threat, your mana and the tank's health. Click a square to cleanse anyone in your group or raid. After every fight, Heal Stats shows how it went and the coach tells you what to do better next time.
+Everything a healer watches sits on one ring around your character: your shield, your threat, your mana and the tank's health. Click a square to cleanse anyone in your group or raid, or the big alert when the tank needs it. See where your Prayer of Mending is at a glance. After every fight, Heal Stats shows how it went and the coach tells you what to do better next time.
 
 ## The ring
 
@@ -24,7 +24,14 @@ A small square for each person in your group or raid, like a mini raid frame mad
 - **Left-click or right-click** casts your cleanses on them (a priest's Dispel Magic and Abolish Disease; druids, paladins, shamans and mages get theirs). Nothing to set up.
 - Each square sits dim in the person's class color and **lights up** with the debuff's icon, a border in its color and **L** or **R** for the click that removes it. The game's own aura display does it, so it works mid-fight.
 - **Laid out like Daylight UI's raid frames:** squares per row, rows or columns first, growing any way, each raid group on its own row, in the same order as your party and raid frames.
-- **Filter bar:** All, Mine, Tanks, or any mix of groups 1 to 8 (All or Tanks in a party). It works mid-fight, and stays hidden until you want it.
+- **Filter bar:** cleanse just who matters: All, Mine (your group), **Tanks**, **Healers**, or any mix of groups 1 to 8 (All, Tanks or Healers in a party). It works mid-fight, and stays hidden until you point at the squares.
+
+**Tank dispel alert:** when the tank is stunned, feared, asleep, polymorphed or charmed by something you can remove, a big icon pops up beside the tank's arc, glowing in the debuff's color, with its type (MAGIC, DISEASE...) and which click removes it. Click it to dispel the tank, without targeting them. Solo, it shows your own removable debuffs in the same spot. Between fights it only takes clicks while there's something to remove.
+
+## Prayer of Mending tracker
+
+- **Where it is:** a big yellow-orange icon on the party or raid frame of whoever holds your Prayer of Mending, with the **jumps left** in big numbers and its time as a swipe. It follows the buff as it jumps, mid-fight too. Put it anywhere on the health bar (a 3 x 3 grid), floating over the edge or inside, at the size you like.
+- **On a pet:** pets don't get a frame, so when it jumps to one a notice shows just above your party or raid frames: **"on Gunpriest's pet"**. Click it to target the pet; right-click casts a heal of your choice on it (Flash Heal rank 1 to start) without changing your target.
 
 ## Make it yours
 

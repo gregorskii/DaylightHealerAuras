@@ -15,7 +15,12 @@ better. For WoW Forever.
 - **Other shapes:** a half ring or a stack of bars, and another layout for raids.
 - **Cleanse squares:** a square per group or raid member; left- or right-click to cleanse them. Lit
   with the debuff by the game's own aura display, laid out like Daylight UI's raid frames, with a
-  filter bar (All, Mine, Tanks, groups 1 to 8).
+  filter bar (All, Mine, Tanks, Healers, groups 1 to 8).
+- **Tank dispel alert:** a big icon when the tank has something you can remove, with its type and
+  which click removes it; click to dispel them. Solo, your own debuffs.
+- **Prayer of Mending tracker:** a big icon with the jumps left on the frame of whoever holds it,
+  following it as it jumps; on a pet, a notice above the party frames (click to target the pet,
+  right-click to heal it).
 - **HoT prediction** on Daylight UI's health bars, apart from incoming heals.
 - **Heal Stats** after every fight, drawn: healing per mana against your usual, a bar per heal, your
   healing mix and mana, casting and regen, and the coach's tips ranked by the mana they'd save. A
