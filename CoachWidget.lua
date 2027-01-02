@@ -726,7 +726,7 @@ function P.CoachLessons(list)
     local bySpell = {}
     for _, e in ipairs(list) do
         local base, v = BaseName(e), HPM(e)
-        if base and v and (e.casts or 0) >= 3 and not HOTS[base] and not SHIELDS[base] then
+        if base and v and (e.casts or 0) >= 3 and not SHIELDS[base] then
             bySpell[base] = bySpell[base] or {}
             table.insert(bySpell[base], { e = e, v = v })
         end
@@ -737,7 +737,10 @@ function P.CoachLessons(list)
             if not best or r.v > best.v then best = r end
             if not worst or r.v < worst.v then worst = r end
         end
-        local trusted = overKnown or RankOf(best.e) < RankOf(worst.e)
+        -- A HoT's last ticks can land after the fight's numbers are taken, so its ranks only speak
+        -- when the smaller one wins, like any heal where overheal is unknown.
+        local hot = HOTS[BaseName(best.e) or ""]
+        local trusted = (overKnown and not hot) or RankOf(best.e) < RankOf(worst.e)
         if best ~= worst and best.v >= worst.v * 1.3 and trusted then
             local saved = ManaOf(worst.e) * (1 - worst.v / best.v)
             add(math.max(saved, 30), ("%s heals %.1f per mana, %s only %.1f. When %s covers the damage, it saves mana.")
@@ -745,12 +748,50 @@ function P.CoachLessons(list)
         end
     end
     -- HoTs overhealing (only where the game reports overheal).
+    local hotOver
     for _, e in ipairs(list) do
         local t, o = Number(e.total), Number(e.over)
         if overKnown and HOTS[BaseName(e) or ""] and t and o and t > 0 and o / t >= .4 then
+            hotOver = BaseName(e)
             add(math.max(ManaOf(e) * o / t, 40), ("%s overhealed %d%%. A HoT pays off on someone taking steady damage, like the tank, not on someone nearly full.")
                 :format(BaseName(e), Pct(o, t)), "hot")
             break
+        end
+    end
+    -- A HoT against your direct heals: all its ranks' healing over all their mana, against the best
+    -- direct heal per mana (3 casts or more). Only well below (70%), in a real fight (20 s or more,
+    -- as its last ticks can land after the numbers are taken), and not when it already has the
+    -- overheal tip. Where the meter counts only what landed, this is the overheal tip without
+    -- overheal; where it counts the whole heal, a HoT looks fine and the tip stays quiet.
+    if stats.fight >= 20 then
+        local direct
+        for _, e in ipairs(list) do
+            local base, v = BaseName(e), HPM(e)
+            if base and v and (e.casts or 0) >= 3 and not HOTS[base] and not SHIELDS[base] and not GROUP[base]
+                and (not direct or v > direct.v) then
+                direct = { e = e, v = v }
+            end
+        end
+        local hots, order = {}, {}
+        for _, e in ipairs(list) do
+            local base, t, o = BaseName(e), Number(e.total), Number(e.over) or 0
+            if base and HOTS[base] and base ~= hotOver and t then
+                local landed, mana = t - o, ManaOf(e)
+                if mana <= 0 and e.hpm and e.hpm > 0 then mana = landed / e.hpm end
+                if mana > 0 then
+                    local h = hots[base]
+                    if not h then h = { landed = 0, mana = 0, casts = 0 }; hots[base] = h; order[#order + 1] = base end
+                    h.landed, h.mana, h.casts = h.landed + landed, h.mana + mana, h.casts + (e.casts or 0)
+                end
+            end
+        end
+        for _, base in ipairs(order) do
+            local h = hots[base]
+            local v = h.landed / h.mana
+            if direct and h.casts >= 3 and v <= direct.v * .7 then
+                add(math.max(h.mana * (1 - v / direct.v), 30), ("%s healed %.1f per mana, %s %.1f. %s pays off on someone taking steady damage, like the tank; for a top-up, %s does it for less.")
+                    :format(base, v, direct.e.name, direct.v, base, direct.e.name), "hotcost")
+            end
         end
     end
     -- Regen hardly running, while overhealing: heals to spare, so pausing would have cost nothing.

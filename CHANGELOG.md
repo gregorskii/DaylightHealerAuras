@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+- **Coach on Renew:** after a fight of 20 seconds or more, when Renew healed well under your best direct heal per mana (70% or less, 3 casts or more), the coach says so and names the cheaper heal for top-ups ("Renew healed 1.1 per mana, Heal 2 2.6…"). Renew's ranks also get the rank tip, when the smaller rank heals more per mana. The run summary counts it as one habit.
+
+- **Click the tank's name to target them:** a click on the tank's name (or health number) on the ring targets the tank. The dispel alert now sits past the name instead of over it, so a click there no longer casts your cleanse. `/dui aura debug` shows the name's click area.
+
 ## [0.3.5-alpha] - 2026-12-31
 - **Prayer of Mending on a pet:** pets have no frame of their own here, so when your Prayer of Mending jumps to one, its icon (with the jumps left) shows just above the top-left of your party or raid frames with whose pet it is ("on Gunpriest's pet"), in a fight too. Click it to target the pet; right-click casts a heal on it without changing your target. Group > Prayer of Mending: "Notice when it's on a pet" (on by default), "Pet notice: right-click casts" (Flash Heal (Rank 1) at first; also Flash Heal, Lesser Heal, Heal (Rank 1), Renew, Power Word: Shield, Prayer of Mending or nothing), and left/right and up/down sliders to nudge it. With more than one pet in the group, each gets its own row there, so the click always goes to the right one (a pet called mid-fight shares the first row until the fight ends). `/dui aura pom` says whether it's on and how many pets it's watching.
 

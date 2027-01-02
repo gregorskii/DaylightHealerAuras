@@ -97,13 +97,112 @@ local function Decorate(ab, frame, kind, button)
     end)
 end
 
--- Beside the tank's arc, on its outer side.
+-- The tank's number and name on the ring, as a box in UIParent's units ({ left, right, top,
+-- bottom }), or nil when neither shows.
+local function Scale(f)
+    local ui = P.Number(Read(UIParent.GetEffectiveScale, UIParent)) or 1
+    return (P.Number(Read(f.GetEffectiveScale, f)) or ui) / ui
+end
+local function TextBox(piece)
+    local M = piece == "tank2" and P.Tank2 or P.Tank
+    local p = M and M._panel
+    if not p then return nil end
+    local box
+    for _, fs in ipairs({ p.label, p.sub }) do
+        local text = fs and Read(fs.GetText, fs)
+        local shown = fs and Bool(Read(fs.IsVisible, fs)) and (P.Number(Read(fs.GetAlpha, fs)) or 1) > 0
+        if shown and text ~= nil and (P.IsSecret(text) or text ~= "") then
+            local s = Scale(fs)
+            local l, r = P.Number(Read(fs.GetLeft, fs)), P.Number(Read(fs.GetRight, fs))
+            local t, b = P.Number(Read(fs.GetTop, fs)), P.Number(Read(fs.GetBottom, fs))
+            if l and r and t and b then
+                l, r, t, b = l * s, r * s, t * s, b * s
+                box = box and { math.min(box[1], l), math.max(box[2], r), math.max(box[3], t), math.min(box[4], b) }
+                    or { l, r, t, b }
+            end
+        end
+    end
+    return box
+end
+P.TankTextBox = TextBox
+
+local function Host(piece)
+    return _G[piece == "tank2" and "DaylightHealerAuraTank2" or "DaylightHealerAuraTank"] or P.Center
+end
+-- The host's middle in UIParent's units.
+local function HostCenter(host)
+    local ok, x, y = pcall(host.GetCenter, host)
+    x, y = ok and P.Number(x), ok and P.Number(y)
+    if not (x and y) then return nil end
+    local s = Scale(host)
+    return x * s, y * s
+end
+
+-- Beside the tank's arc, on its outer side, and past the tank's number and name, so a click on
+-- the name targets the tank (the name button) rather than dispelling them.
 local OUT = { above = { 0, 1 }, below = { 0, -1 }, left = { -1, 0 }, right = { 1, 0 } }
+local PAD = 6
 local function Place(a, piece)
-    local host = _G[piece == "tank2" and "DaylightHealerAuraTank2" or "DaylightHealerAuraTank"] or P.Center
-    local o = OUT[P.PositionOf and P.PositionOf(piece) or "above"] or OUT.above
+    local host = Host(piece)
+    local side = P.PositionOf and P.PositionOf(piece) or "above"
+    local o = OUT[side] or OUT.above
+    local dx, dy = o[1] * (SIZE + 14), o[2] * (SIZE + 14)
+    local box, hx, hy = TextBox(piece), HostCenter(host)
+    if box and hx then
+        local half = SIZE / 2 + PAD
+        if o[2] > 0 then dy = math.max(dy, box[3] + half - hy)
+        elseif o[2] < 0 then dy = math.min(dy, box[4] - half - hy)
+        elseif o[1] > 0 then dx = math.max(dx, box[2] + half - hx)
+        else dx = math.min(dx, box[1] - half - hx) end
+    end
     a.frame:ClearAllPoints()
-    a.frame:SetPoint("CENTER", host, "CENTER", o[1] * (SIZE + 14), o[2] * (SIZE + 14))
+    a.frame:SetPoint("CENTER", host, "CENTER", dx, dy)
+    a.offset = { dx, dy }
+end
+
+-- The tank's name (and number) on the ring: a click targets the tank. Our own secure button over
+-- the text, set between fights. It takes the mouse while the text shows, and for a whole fight as
+-- it starts (a piece shown only in fights appears then).
+local names = {}   -- [piece] = { frame, unit, box }
+P.tankNames = names
+local function NameButton(piece)
+    if names[piece] then return names[piece] end
+    local f = CreateFrame("Button", piece == "tank2" and "DaylightHealerAuraTank2Name" or "DaylightHealerAuraTankName", UIParent, "SecureActionButtonTemplate")
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    f:SetAttribute("useOnKeyDown", false)
+    f:SetAttribute("*type1", "target")
+    f:SetAttribute("*type2", "target")
+    f:SetFrameStrata("MEDIUM")
+    f:SetFrameLevel(5)   -- under the dispel alert, should the two ever meet
+    names[piece] = { frame = f }
+    return names[piece]
+end
+local function NameGate(n, fight)
+    if not n or (InCombatLockdown and InCombatLockdown()) then return end
+    local f = n.frame
+    local seen = P.Number(Read(f.GetEffectiveAlpha, n.text or f))
+    local on = n.unit ~= nil and n.box ~= nil and (fight or seen == nil or seen > 0)
+    pcall(f.EnableMouse, f, on and true or false)
+    n.mouse = on and true or false
+end
+local function NameUpdate(piece, unit)
+    local box = unit and TextBox(piece)
+    local n = names[piece]
+    if not (unit and box) and not n then return end
+    n = n or NameButton(piece)
+    local host = Host(piece)
+    local hx, hy = HostCenter(host)
+    n.unit, n.box = unit, (box and hx) and box or nil
+    n.frame:SetAttribute("unit", unit)
+    if n.box then
+        n.frame:ClearAllPoints()
+        n.frame:SetPoint("CENTER", host, "CENTER", (box[1] + box[2]) / 2 - hx, (box[3] + box[4]) / 2 - hy)
+        n.frame:SetSize(box[2] - box[1] + 8, box[3] - box[4] + 6)
+        n.frame:Show()
+    end
+    local M = piece == "tank2" and P.Tank2 or P.Tank
+    n.text = M and M._panel and M._panel.sub
+    NameGate(n, false)
 end
 
 local function Alert(piece)
@@ -117,6 +216,7 @@ local function Alert(piece)
         f:SetAttribute(k, v)
     end
     f:SetFrameStrata("MEDIUM")
+    f:SetFrameLevel(20)
     local a = { frame = f, slots = {} }
     -- The sample shown in /dui unlock and the Test frame.
     local s = f:CreateTexture(nil, "ARTWORK")
@@ -189,6 +289,13 @@ P.tankDispelWhy = "not set up yet"
 function P.TankDispelUpdate()
     if type(IsLoggedIn) == "function" and not Bool(Read(IsLoggedIn)) then return end
     if P.Fighting() then P.tankDispelWhy = "waiting for the fight to end"; return end
+    -- The name buttons, whatever the dispel alert's settings.
+    for _, piece in ipairs({ "tank", "tank2" }) do
+        local M = piece == "tank2" and P.Tank2 or P.Tank
+        local on = P.Get("tank.enabled") ~= false and (piece == "tank" or P.Get("tank2.enabled") ~= false)
+        local unit = on and M and M.Unit and M.Unit() or nil
+        pcall(NameUpdate, piece, unit)
+    end
     local plan, kinds = P.CleansePlan()
     local solo = not Bool(Read(IsInGroup))
     local want = P.Get("tank.enabled") ~= false and P.Get("tank.dispel") ~= false
@@ -255,7 +362,11 @@ local gates = CreateFrame("Frame")
 pcall(gates.RegisterEvent, gates, "PLAYER_REGEN_DISABLED")
 pcall(gates.RegisterEvent, gates, "UNIT_AURA")
 gates:SetScript("OnEvent", function(_, event, unit)
-    if event == "PLAYER_REGEN_DISABLED" then pcall(GateAll, true); return end
+    if event == "PLAYER_REGEN_DISABLED" then
+        pcall(GateAll, true)
+        for _, n in pairs(names) do pcall(NameGate, n, true) end
+        return
+    end
     if P.Fighting() then return end
     for _, a in pairs(alerts) do
         if a.unit and a.unit == unit then local _, kinds = P.CleansePlan(); pcall(Gate, a, kinds) end
@@ -271,6 +382,8 @@ end
 local function Update() pcall(P.TankDispelUpdate) end
 events:SetScript("OnEvent", function(_, event)
     Update()
-    if event == "PLAYER_ENTERING_WORLD" and C_Timer and C_Timer.After then C_Timer.After(3, Update) end
+    if event == "PLAYER_ENTERING_WORLD" and C_Timer and C_Timer.After then C_Timer.After(3, Update)
+    -- Again once the ring has drawn the new tank's name, for where the name and icon go.
+    elseif C_Timer and C_Timer.After then C_Timer.After(.3, Update) end
 end)
 P.API.For(P.ID).On("UnlockChanged", Update)

@@ -1064,6 +1064,47 @@ local busy = table.concat(P.CoachLessons({
 check("lesson: no regen nag when the group needed every heal (little overheal)", not busy:find("regen ran only"), busy)
 check("lesson: pushed back, as a share of heals started", lessons:find("pushed back 3 of your 10 heals %(30%%%)"), lessons)
 check("lesson: how low the tank got", lessons:find("The tank dropped to 18%%"), lessons)
+-- Renew against your direct heals (a 30 s fight): all its ranks' healing over their mana.
+local renewVs = table.concat(P.CoachLessons({
+    { name = "Heal 2", hpm = 2.6, casts = 5, total = 4000, over = 0 },
+    { name = "Renew 10", hpm = 1.0, casts = 3, total = 1200, over = 0 },
+    { name = "Renew 5", hpm = 1.2, casts = 2, total = 600, over = 0 },
+}), " | ")
+check("lesson: Renew well below your direct heals per mana", renewVs:find("Renew healed 1%.1 per mana, Heal 2 2%.6%. Renew pays off on someone taking steady damage"), renewVs)
+local renewOk = table.concat(P.CoachLessons({
+    { name = "Heal 2", hpm = 2.6, casts = 5, total = 4000, over = 0 },
+    { name = "Renew 10", hpm = 2.2, casts = 4, total = 2000, over = 0 },
+}), " | ")
+check("lesson: no Renew tip when it's close to your direct heals", not renewOk:find("Renew healed"), renewOk)
+local renewGroup = table.concat(P.CoachLessons({
+    { name = "Prayer of Healing 4", hpm = 4.0, casts = 5, total = 8000, over = 0 },
+    { name = "Renew 10", hpm = 1.5, casts = 4, total = 2000, over = 0 },
+}), " | ")
+check("lesson: Renew isn't measured against a group heal", not renewGroup:find("Renew healed"), renewGroup)
+local renewFew = table.concat(P.CoachLessons({
+    { name = "Heal 2", hpm = 2.6, casts = 5, total = 4000, over = 0 },
+    { name = "Renew 10", hpm = 1.0, casts = 2, total = 800, over = 0 },
+}), " | ")
+check("lesson: no Renew tip on two casts", not renewFew:find("Renew healed"), renewFew)
+local renewKinds = P.CoachLessons({
+    { name = "Heal 2", hpm = 2.6, casts = 5, total = 4000, over = 0 },
+    { name = "Renew 10", hpm = 1.0, casts = 3, total = 1200, over = 0 },
+})
+local hasKind = false
+for _, k in pairs(renewKinds.kinds) do if k == "hotcost" then hasKind = true end end
+check("lesson: the Renew tip counts as one habit", hasKind)
+check("habit: Renew tip worded for the run", P.HabitLine({ kind = "hotcost", n = 3 }):find("^A HoT healed little for its mana in 3 fights"))
+-- Renew ranks: only when the smaller rank wins, overheal known or not.
+local renewRanks = table.concat(P.CoachLessons({
+    { name = "Renew 5", hpm = 3.0, casts = 4, total = 2000, over = 0 },
+    { name = "Renew 10", hpm = 2.0, casts = 4, total = 3000, over = 0 },
+}), " | ")
+check("lesson: Renew's smaller rank winning gets a rank tip", renewRanks:find("Renew 5 heals 3%.0 per mana, Renew 10 only 2%.0"), renewRanks)
+local renewBig = table.concat(P.CoachLessons({
+    { name = "Renew 10", hpm = 3.0, casts = 4, total = 3000, over = 0 },
+    { name = "Renew 5", hpm = 2.0, casts = 4, total = 2000, over = 0 },
+}), " | ")
+check("lesson: no Renew rank tip favoring the bigger rank", not renewBig:find("Renew 10 heals"), renewBig)
 local r1 = P.CoachWindowRow(1)
 -- Greater Heal 4: 5,500 landed over 35 casts of 600 mana = 0.26 per mana.
 check("opened rows show healing per mana (5,500 landed over 45 casts of 600)", r1 and r1.hpm == "0.2", r1 and r1.hpm)
@@ -2009,6 +2050,52 @@ do
         P.TankDispelGate(true)
         check("tank dispel: a fight starting, it takes the mouse for the fight", mouse == true, mouse)
         C_UnitAuras = keepAuras
+        -- The tank's name: a click targets them, and the dispel icon sits past the name, not on it.
+        do
+            local panel = P.Tank._panel
+            local host = _G.DaylightHealerAuraTank
+            if panel and host then
+                local function at(fs, l, r, t, b)
+                    rawset(fs, "GetLeft", function() return l end); rawset(fs, "GetRight", function() return r end)
+                    rawset(fs, "GetTop", function() return t end); rawset(fs, "GetBottom", function() return b end)
+                end
+                local keepCenter = host.GetCenter
+                rawset(host, "GetCenter", function() return 500, 500 end)
+                panel.label:SetText("87%"); panel.label:Show(); panel.label:SetAlpha(1)
+                panel.sub:SetText("Smush"); panel.sub:Show(); panel.sub:SetAlpha(1)
+                -- Above the arc: the number 540..556, the name over it to 570.
+                at(panel.label, 490, 510, 556, 540)
+                at(panel.sub, 480, 520, 570, 557)
+                local keepPos = P.PositionOf
+                P.PositionOf = function() return "above" end
+                P.TankDispelUpdate()
+                local nb = _G.DaylightHealerAuraTankName
+                check("tank name: a click targets the tank", nb and nb:GetAttribute("*type1") == "target"
+                    and nb:GetAttribute("unit") == "party1", nb and nb:GetAttribute("unit"))
+                local np = nb and rawget(nb, "_point")
+                check("tank name: the button covers the number and name", np and np[4] == 0 and np[5] == 55
+                    and nb._w == 48 and nb._h == 36, np and np[5], nb and nb._w, nb and nb._h)
+                local ap = rawget(btn, "_point")
+                -- The icon's bottom (its middle less 30) clears the name's top (70 above the middle) by 6.
+                check("tank dispel: the icon sits past the tank's name", ap and ap[4] == 0 and ap[5] == 106, ap and ap[5])
+                check("tank dispel: the icon layers over the name button", (btn:GetFrameLevel() or 0) > (nb:GetFrameLevel() or 0))
+                -- Nothing in the way: a short name far from the arc leaves the usual spot.
+                at(panel.label, 495, 505, 510, 502); at(panel.sub, 495, 505, 512, 511)
+                P.TankDispelUpdate()
+                ap = rawget(btn, "_point")
+                check("tank dispel: no text in the way, the usual spot", ap and ap[5] == 74, ap and ap[5])
+                -- The name hidden: no target button in the way.
+                panel.label:SetText(""); panel.sub:SetText("")
+                local nm
+                rawset(nb, "EnableMouse", function(_, on) nm = on end)
+                P.TankDispelUpdate()
+                check("tank name: no text showing, no mouse", nm == false, nm)
+                P.PositionOf = keepPos
+                rawset(host, "GetCenter", keepCenter)
+            else
+                check("tank name: the tank piece is built for the test", false)
+            end
+        end
         P.Set("tank.dispel", false)
         P.TankDispelUpdate()
         check("tank dispel: off in the settings", c and c._enabled == false and P.tankDispelWhy:find("^off"), P.tankDispelWhy)

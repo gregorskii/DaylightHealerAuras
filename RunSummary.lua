@@ -119,12 +119,14 @@ local HABITS = {
     tankhigh = "The tank stayed high while you overhealed in %d fights. Smaller ranks would have done.",
     regen = "Overhealed with little regen in %d fights. Pause a few seconds when everyone's topped off.",
     hot = "A HoT overhealed a lot in %d fights. Save it for someone taking steady damage, like the tank.",
+    hotcost = "A HoT healed little for its mana in %d fights. Save it for someone taking steady damage, like the tank; top others up with a small direct heal.",
 }
 -- A run's habits, merged by kind and most frequent first. Habits saved before tips had kinds get
 -- theirs from their wording, so the same tip with different numbers still counts once.
 local GUESS = { { "below your usual", "below" }, { "pushed back", "pushback" }, { "pushed your casts back", "pushback" },
     { "stopped before finishing", "stopped" }, { "tank dropped", "tank" }, { "tank never went below", "tankhigh" },
-    { "regen ran only", "regen" }, { "overhealed %d+%%%. A HoT", "hot" } }
+    { "regen ran only", "regen" }, { "overhealed %d+%%%. A HoT", "hot" },
+    { "pays off on someone taking steady damage, like the tank; for a top%-up", "hotcost" } }
 function P.RunHabits(r)
     local merged, order = {}, {}
     for _, h in pairs(r.habits or {}) do

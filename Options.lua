@@ -520,6 +520,15 @@ local okCmd, cmd = pcall(api.RegisterCommand, "aura", function(rest)
             P.cleanseLightErr and (", error adding a slot: " .. P.cleanseLightErr) or ", no errors"))
         P.Say(("Tank dispel alert: %s; %d icons made by the game%s"):format(tostring(P.tankDispelWhy), P.tankDispelLit or 0,
             P.tankDispelErr and (", error adding a slot: " .. P.tankDispelErr) or ", no errors"))
+        for _, piece in ipairs({ "tank", "tank2" }) do
+            local n = P.tankNames and P.tankNames[piece]
+            if n then
+                local b = n.box
+                P.Say(("Click %s's name to target: %s, %s, mouse %s"):format(piece, tostring(n.unit or "no tank"),
+                    b and ("%dx%d"):format(math.floor(b[2] - b[1] + .5), math.floor(b[3] - b[4] + .5)) or "no text showing",
+                    n.mouse and "on" or "off"))
+            end
+        end
         P.Say(("Prayer of Mending: %s; %d icons made by the game%s"):format(tostring(P.mendingWhy), P.mendingLit or 0,
             P.mendingErr and (", error adding a slot: " .. P.mendingErr) or ", no errors"))
     elseif word == "" or word == "options" or word == "config" then
